@@ -344,36 +344,81 @@ export class AdminAccountsService {
   async grantAdmin(actorId: string, input: GrantAdminDto) {
     if (!input.email && !input.phone)
       throw AppError.badRequest('IDENTIFIER_REQUIRED', 'Provide an email or phone');
-    const profile = await this.db
-      .selectFrom('profiles')
-      .select(['id', 'roles', 'admin_role'])
-      .$if(!!input.email, (b) => b.where('email', '=', input.email!))
-      .$if(!input.email && !!input.phone, (b) =>
-        b.where('phone', '=', input.phone!.replace(/\D/g, '')),
-      )
-      .executeTakeFirst();
+    let profile: { id: string; roles: string[]; admin_role: AdminRole | null } | undefined;
+
+    if (input.email) {
+      // Resolve the Supabase identity, not the user-editable profiles.email, and
+      // require a verified, unique address.
+      const rows = await sql<{
+        id: string;
+        roles: string[];
+        admin_role: AdminRole | null;
+      }>`
+        select p.id, p.roles, p.admin_role
+        from public.profiles p
+        join auth.users u on u.id = p.id
+        where lower(u.email) = lower(${input.email})
+          and u.email_confirmed_at is not null
+        limit 2
+      `.execute(this.db);
+      if (rows.rows.length > 1)
+        throw AppError.conflict(
+          'AMBIGUOUS_ACCOUNT',
+          'More than one verified account has this email; grant by user id instead',
+        );
+      profile = rows.rows[0];
+    } else if (input.phone) {
+      const digits = input.phone.replace(/\D/g, '');
+      const rows = await this.db
+        .selectFrom('profiles')
+        .select(['id', 'roles', 'admin_role'])
+        .where('phone', 'in', [digits, `+${digits}`])
+        .limit(2)
+        .execute();
+      if (rows.length > 1)
+        throw AppError.conflict(
+          'AMBIGUOUS_ACCOUNT',
+          'More than one account has this phone number',
+        );
+      profile = rows[0];
+    }
+
     if (!profile) throw AppError.notFound('User (they must sign in once first)');
+    const typedProfile = profile as { id: string; roles: string[]; admin_role: AdminRole | null };
     if (profile.id === actorId && input.adminRole !== 'super_admin')
       throw AppError.badRequest(
         'CANNOT_DEMOTE_SELF',
         'You cannot remove your own super admin access',
       );
 
+    // Never remove the last super admin: the console would become unmanageable.
+    if (typedProfile.admin_role === 'super_admin' && !input.adminRole) {
+      const remaining = await this.db
+        .selectFrom('profiles')
+        .select((eb) => eb.fn.countAll<number>().as('count'))
+        .where('admin_role', '=', 'super_admin')
+        .where('id', '!=', profile.id)
+        .where('deleted_at', 'is', null)
+        .executeTakeFirstOrThrow();
+      if (Number(remaining.count) === 0)
+        throw AppError.conflict('LAST_SUPER_ADMIN', 'At least one super admin must remain');
+    }
+
     const roles = input.adminRole
-      ? [...new Set([...profile.roles, 'admin'])]
-      : profile.roles.filter((r) => r !== 'admin');
+      ? [...new Set([...typedProfile.roles, 'admin'])]
+      : typedProfile.roles.filter((r) => r !== 'admin');
     await this.db.transaction().execute(async (tx) => {
       await tx
         .updateTable('profiles')
         .set({ roles, admin_role: input.adminRole as AdminRole | null })
-        .where('id', '=', profile.id)
+        .where('id', '=', profile!.id)
         .execute();
       await this.audit.record(tx, {
         actorId,
         action: 'admin.grant',
         entityType: 'user',
-        entityId: profile.id,
-        before: { adminRole: profile.admin_role },
+        entityId: profile!.id,
+        before: { adminRole: typedProfile.admin_role },
         after: { adminRole: input.adminRole },
       });
     });

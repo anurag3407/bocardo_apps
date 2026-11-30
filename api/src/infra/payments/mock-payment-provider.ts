@@ -27,6 +27,11 @@ export class MockPaymentProvider implements PaymentProvider {
     return signature === MockPaymentProvider.VALID_SIGNATURE;
   }
 
+  async findCapturedPayment() {
+    // The mock provider has no provider-side ledger.
+    return null;
+  }
+
   async refund() {
     return { providerRefundId: `rfnd_mock_${randomUUID()}` };
   }

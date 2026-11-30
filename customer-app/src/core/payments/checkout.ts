@@ -46,8 +46,13 @@ export async function openCheckout(
     return { providerOrderId: res.razorpay_order_id, providerPaymentId: res.razorpay_payment_id, signature: res.razorpay_signature };
   } catch (err) {
     const code = (err as { code?: number }).code;
-    // 0 = user closed the sheet / payment cancelled
-    if (code === 0 || code === 2) throw new CheckoutCancelled();
+    // Razorpay's native constants: 2 = user cancelled, 0 = network error.
+    // Treating 0 as a cancel hides "debited but callback lost" cases.
+    if (code === 2) throw new CheckoutCancelled();
+    if (code === 0)
+      throw new Error(
+        'Payment status could not be confirmed. Check My Orders before trying again — you may already be charged.',
+      );
     throw new Error((err as { description?: string }).description ?? 'Payment failed');
   }
 }

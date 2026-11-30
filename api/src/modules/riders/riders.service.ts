@@ -281,6 +281,12 @@ export class RidersService {
         'You are outside Bocardo delivery areas',
       );
 
+    // Moving city must not leave stale membership in the previous city's
+    // GEO/idle sets (a cross-city offer with a huge payout).
+    if (rider.city_id && rider.city_id !== zone.city_id) {
+      await this.pool.goOffline(riderId, rider.city_id).catch(() => undefined);
+    }
+
     await this.db
       .updateTable('riders')
       .set({

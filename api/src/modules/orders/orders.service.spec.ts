@@ -84,8 +84,15 @@ describe('OrdersService', () => {
     const tx = {
       insertInto: jest.fn(() => ({
         values: jest.fn((v: unknown) => {
-          insertedOrders.push(v);
-          return { execute: jest.fn(async () => undefined) };
+          if (v && typeof v === 'object' && 'short_code' in v) insertedOrders.push(v);
+          return {
+            execute: jest.fn(async () => undefined),
+            onConflict: jest.fn(() => ({
+              returning: jest.fn(() => ({
+                executeTakeFirst: jest.fn(async () => ({ id: 'order-1' })),
+              })),
+            })),
+          };
         }),
       })),
       selectFrom: jest.fn(() => ({

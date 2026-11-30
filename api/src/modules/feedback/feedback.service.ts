@@ -78,7 +78,9 @@ export class FeedbackService {
         throw AppError.notFound('Order');
     }
     // attachments must live in the caller's own storage folder
-    if (input.attachments.some((path) => !path.startsWith(`${userId}/`))) {
+    if (
+      input.attachments.some((path) => !path.startsWith(`${userId}/`) || path.includes('..'))
+    ) {
       throw AppError.badRequest(
         'INVALID_ATTACHMENT',
         'Attachments must be uploaded to your own folder',

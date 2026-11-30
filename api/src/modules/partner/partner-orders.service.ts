@@ -3,6 +3,7 @@ import { sql } from 'kysely';
 import { AppError } from '../../common/errors/app-error';
 import { iso } from '../../common/http/schemas';
 import { DB, type Db } from '../../infra/database/database';
+import { OutboxService } from '../../platform/outbox/outbox.service';
 import { ACTIVE_ORDER_STATUSES } from '../orders/domain/order-state-machine';
 import { OrderReader, toLines } from '../orders/order-reader.service';
 import { ORDER_TIMEOUTS, OrderWorkflow } from '../orders/order-workflow.service';
@@ -22,6 +23,7 @@ export class PartnerOrdersService {
     @Inject(DB) private readonly db: Db,
     private readonly workflow: OrderWorkflow,
     private readonly reader: OrderReader,
+    private readonly outbox: OutboxService,
   ) {}
 
   async list(
@@ -140,6 +142,10 @@ export class PartnerOrdersService {
         { type: 'restaurant', id: userId },
         { extraMinutes },
       );
+      // Move rider dispatch back with the kitchen. The live-offer/rider guards
+      // inside dispatch make this a no-op if a search is already running.
+      if (extraMinutes > 0)
+        await this.outbox.enqueue(tx, 'dispatch.start', { orderId }, extraMinutes * 60);
     });
     return this.view(restaurantId, orderId);
   }

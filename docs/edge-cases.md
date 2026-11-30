@@ -34,10 +34,10 @@ Paths are relative to `api/src` unless they start with an app folder.
 ## Restaurant
 | Case | Handling | Where |
 |---|---|---|
-| Restaurant doesn't respond | Ringing alert + push; auto-cancel + refund after 3 min | `orders.jobs.ts#acceptTimeout` |
+| Restaurant doesn't respond | Ringing is foreground/notification-based; push + auto-cancel + refund after 3 min | `orders.jobs.ts#acceptTimeout`, `restaurant-app/.../use-ringer.ts` |
 | Repeatedly ignores orders | Auto busy-mode for 30 min after 3 misses | `orders.jobs.ts` |
 | Two devices accept the same order | Row lock + `from` guard: second gets `ORDER_STATE_CHANGED` | `order-workflow.service.ts` |
-| Kitchen running late | "+10 min" extends prep and ETA, dispatch timing follows | `partner-orders.service.ts#extendPrep` |
+| Kitchen running late | "+10 min" extends prep and ETA and re-arms `dispatch.start`; the live-offer guard prevents duplicates | `partner-orders.service.ts#extendPrep` |
 | Item runs out after accepting | Restaurant cancels with reason → refund; partial refunds via support | `partner-orders.service.ts#cancel`, admin tickets |
 | Tablet offline | Heartbeat every minute; console shows last-seen | `restaurant-app/.../OrdersBoardScreen.tsx`, admin restaurants |
 | Staff vs manager permissions | Member roles checked per endpoint | `modules/partner/restaurant-access.service.ts` |
@@ -51,10 +51,10 @@ Paths are relative to `api/src` unless they start with an app folder.
 | Rider holds too much COD cash | Excluded from COD offers until they deposit | `dispatch.service.ts#findCandidates`, admin cash deposit |
 | Rider stops sending GPS mid-trip | Ops alert after 3 min; auto-reassign after 6 min if not yet picked up | `dispatch/dispatch.handlers.ts#sweepStaleRiders` |
 | Rider forgets to go offline | Auto-offline after 15 min without location | same |
-| Lost retry/timeout timers | Watchdogs re-kick stuck searches, unaccepted and unpaid orders every minute | `dispatch.handlers.ts`, `orders.jobs.ts#watchdog` |
+| Lost retry/timeout timers | Watchdogs re-kick `UNASSIGNED`/`SEARCHING`/`FAILED` orders, unaccepted and unpaid orders every minute | `dispatch.handlers.ts`, `orders.jobs.ts#watchdog` |
 | GPS spoofing / jumps | Mock locations rejected + flagged; >200 km/h jumps dropped | `modules/riders/tracking.service.ts` |
-| Rider offline (tunnel, no data) | Points queued on device and replayed in order | `rider-app/src/core/location/background-tracking.ts` |
-| OS kills background location | Android foreground service + iOS background location mode | `rider-app/app.config.ts` |
+| Rider offline (tunnel, no data) | Points queued on device and replayed; the buffer keeps points captured during a flush | `rider-app/src/core/location/background-tracking.ts` |
+| OS kills background location | App restart re-arms tracking while the server still says online; server auto-offlines after 15 min silent | `rider-app/.../DutyScreen.tsx`, `app.config.ts` |
 | Food not ready when rider arrives | Rider can only confirm pickup after an explicit warning | `rider-app/.../TripPanel.tsx` |
 | Wrong OTP | `OTP_MISMATCH`; deliver endpoint rate-limited | `riders.service.ts#deliver` |
 | Customer unreachable | `UNDELIVERED` only after 10 min at the door | `riders.service.ts#undeliverable` |
@@ -73,13 +73,13 @@ Paths are relative to `api/src` unless they start with an app folder.
 ## System
 | Case | Handling |
 |---|---|
-| Redis down | Cache read failures fall through to Postgres; dispatch uses last persisted positions; rate limiter fails open |
-| Mapbox down / quota | 2.5 s timeout → haversine estimate |
-| Realtime down | Every live screen also polls (10–20 s) |
-| DB down | `/health/ready` returns 503 (pulled from the load balancer); outbox backs off |
-| Push token rotated / app reinstalled | Token upserted on refresh; invalid tokens deleted after FCM reports them |
+| Redis down | Locks/idempotency fail open and DB row locks keep assignments correct; tracking still writes `last_seen_at`; dispatch falls back to persisted positions; rate limiter fails open |
+| Mapbox down / quota | 2.5 s timeout + circuit breaker + daily budget → haversine estimate |
+| Realtime down | Every live screen also polls (10–20 s); the publisher has a 4 s timeout so it cannot wedge the outbox |
+| DB down | `/health/ready` returns 503 (the deploy healthcheck uses it); outbox backs off |
+| Push token rotated / app reinstalled | Token upserted on refresh; invalid tokens deleted after FCM reports them; foreground retry re-registers |
 | Old app versions | `app_config.min_app_version` → blocking "update required" screen |
-| Clock skew | Server timestamps only; client GPS timestamps sanity-checked |
+| Clock skew | Server timestamps govern order expiry and OTPs; GPS points >60 s in the future are rejected. Offer/accept countdowns still render from device time (a synchronised offset is a known residual). |
 
 ## Fleet power & proof of delivery
 | Case | Handling | Where |

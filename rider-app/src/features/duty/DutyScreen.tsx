@@ -40,6 +40,15 @@ export function DutyScreen() {
     if (online) void setTrackingMode(hasTrip ? 'active' : 'idle').catch(() => undefined);
   }, [online, hasTrip]);
 
+  // A process kill / reboot clears the native location task but not the server's
+  // online flag. Restart tracking on launch so the rider actually stays online.
+  useEffect(() => {
+    if (!online || me.data?.kycStatus !== 'approved') return;
+    void startTracking(hasTrip ? 'active' : 'idle').catch((err) =>
+      Alert.alert('Location sharing stopped', errorMessage(err)),
+    );
+  }, [online, hasTrip, me.data?.kycStatus]);
+
   if (me.isLoading) return <Loading />;
   if (me.error || !me.data) return <ErrorState error={me.error} onRetry={() => me.refetch()} />;
   const rider = me.data;
@@ -87,6 +96,9 @@ export function DutyScreen() {
       }
       await qc.invalidateQueries({ queryKey: getRidersMeQueryKey() });
     } catch (e) {
+      // Do not leave a foreground location service running for a rider the
+      // server never marked online.
+      if (next) await stopTracking().catch(() => undefined);
       Alert.alert(next ? 'Could not go online' : 'Could not go offline', errorMessage(e));
     } finally {
       setToggling(false);

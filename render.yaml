@@ -1,5 +1,7 @@
 services:
   # ── 1. Bocardo Backend API ──────────────────────────────
+  # STAGING/PREVIEW ONLY. This blueprint runs with development fallbacks
+  # (log SMS, direct dialling, mock payments) and must never back real users.
   - type: web
     name: bocardo-api
     runtime: node
@@ -7,13 +9,11 @@ services:
     rootDir: api
     buildCommand: npx pnpm install --frozen-lockfile && npx pnpm build
     startCommand: node dist/main.js
-    healthCheckPath: /health
+    healthCheckPath: /health/ready
     autoDeploy: true
     envVars:
       - key: NODE_ENV
-        value: production
-      - key: ALLOW_DEV_FALLBACKS
-        value: "true" # Allows skipping Exotel & DLT for staging/preview deployments
+        value: development
       - key: PORT
         value: 10000
       - key: API_PUBLIC_URL
@@ -21,6 +21,8 @@ services:
       - key: CORS_ORIGINS
         sync: false # e.g. https://bocardo-admin.onrender.com
       - key: APP_SECRET
+        generateValue: true
+      - key: DEPLOY_SECRET
         generateValue: true
       - key: DATABASE_URL
         sync: false # Supabase Transaction Pooler URL (port 6543)
@@ -66,8 +68,9 @@ services:
     plan: free
     rootDir: admin-panel
     buildCommand: npx pnpm install --frozen-lockfile && npx pnpm build
-    startCommand: pnpm start
-    healthCheckPath: /login
+    # Next runs as output:'standalone'; `next start` is not supported there.
+    startCommand: node server.js
+    healthCheckPath: /api/health
     autoDeploy: true
     envVars:
       - key: NEXT_PUBLIC_API_URL

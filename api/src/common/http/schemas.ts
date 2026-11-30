@@ -10,7 +10,13 @@ export const LatLngQuery = z.object({
 });
 
 export const CursorQuery = z.object({
-  cursor: z.string().optional().describe('Opaque cursor from the previous page'),
+  cursor: z
+    .string()
+    .optional()
+    .describe('Opaque cursor from the previous page')
+    .refine((v) => !v || !Number.isNaN(Date.parse(v)), {
+      message: 'cursor must be an ISO-8601 timestamp',
+    }),
   limit: z.coerce.number().int().min(1).max(50).default(20),
 });
 

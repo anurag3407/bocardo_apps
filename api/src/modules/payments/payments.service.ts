@@ -1,13 +1,15 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { sql } from 'kysely';
 import { AppError } from '../../common/errors/app-error';
 import { DB, json, type Db } from '../../infra/database/database';
 import { PAYMENT_PROVIDER, type PaymentProvider } from '../../infra/payments/payment-provider';
+import { OutboxRegistry } from '../../platform/outbox/outbox.registry';
 import { OrderReader } from '../orders/order-reader.service';
 import { OrderWorkflow } from '../orders/order-workflow.service';
 import { RefundsService } from './refunds.service';
 
 @Injectable()
-export class PaymentsService {
+export class PaymentsService implements OnModuleInit {
   private readonly logger = new Logger(PaymentsService.name);
 
   constructor(
@@ -16,7 +18,21 @@ export class PaymentsService {
     private readonly workflow: OrderWorkflow,
     private readonly reader: OrderReader,
     private readonly refunds: RefundsService,
+    private readonly outbox: OutboxRegistry,
   ) {}
+
+  onModuleInit() {
+    // Reconciliation path: the expiry watchdog checked the gateway and found a
+    // captured payment even though no webhook reached us.
+    this.outbox.on('payment.capture', (payload) =>
+      this.capture(
+        payload.providerOrderId as string,
+        payload.providerPaymentId as string,
+        (payload.method as string | null | undefined) ?? null,
+        payload.amountPaise as number | undefined,
+      ),
+    );
+  }
 
   /** Called by the app right after checkout succeeds. The webhook may arrive first or later. */
   async verifyFromClient(
@@ -47,7 +63,12 @@ export class PaymentsService {
    * Idempotent capture. If the order already expired or was cancelled (late UPI capture),
    * the money is refunded automatically instead of reviving the order.
    */
-  async capture(providerOrderId: string, providerPaymentId: string, method: string | null) {
+  async capture(
+    providerOrderId: string,
+    providerPaymentId: string,
+    method: string | null,
+    capturedAmountPaise?: number,
+  ) {
     await this.workflow.run(async (tx) => {
       const payment = await tx
         .selectFrom('payments')
@@ -56,10 +77,20 @@ export class PaymentsService {
         .forUpdate()
         .executeTakeFirst();
       if (!payment) {
-        this.logger.warn(`capture for unknown provider order ${providerOrderId}`);
-        return;
+        // Throwing keeps the webhook retryable instead of silently consuming it.
+        throw new Error(`capture for unknown provider order ${providerOrderId}`);
       }
       if (payment.status !== 'pending') return;
+      if (payment.provider !== this.provider.name) {
+        throw new Error(
+          `payment ${payment.id} belongs to provider ${payment.provider}, not ${this.provider.name}`,
+        );
+      }
+      if (capturedAmountPaise !== undefined && capturedAmountPaise !== payment.amount_paise) {
+        throw new Error(
+          `captured amount ${capturedAmountPaise} does not match payment ${payment.id} (${payment.amount_paise})`,
+        );
+      }
 
       await tx
         .updateTable('payments')
@@ -90,16 +121,24 @@ export class PaymentsService {
         { type: 'system', id: null },
         { providerPaymentId, status: order.status },
       );
-      await this.refunds.refundFullIfPaid(tx, order.id, 'late_capture');
+      // Refund the payment that was actually captured, not "the first" payment row.
+      await this.refunds.refundPaymentFull(tx, payment.id, 'late_capture');
     });
   }
 
   async handleWebhook(rawBody: string, signature: string, eventId: string | undefined) {
     if (!this.provider.verifyWebhookSignature(rawBody, signature))
       throw AppError.unauthorized('Invalid webhook signature');
-    const event = JSON.parse(rawBody) as RazorpayWebhook;
 
-    // providers retry and may deliver twice: process each event id once
+    let event: RazorpayWebhook;
+    try {
+      event = JSON.parse(rawBody) as RazorpayWebhook;
+    } catch {
+      throw AppError.badRequest('INVALID_WEBHOOK', 'Webhook body is not valid JSON');
+    }
+
+    // Providers retry and may deliver twice: process each event id once, but
+    // only mark it processed *after* the side effect succeeded.
     const dedupeId =
       eventId ??
       `${event.event}:${event.payload?.payment?.entity?.id ?? event.payload?.refund?.entity?.id ?? event.created_at}`;
@@ -109,15 +148,51 @@ export class PaymentsService {
       .onConflict((oc) => oc.column('id').doNothing())
       .returning('id')
       .executeTakeFirst();
-    if (!inserted) return;
 
+    if (!inserted) {
+      const existing = await this.db
+        .selectFrom('webhook_events')
+        .select(['processed_at'])
+        .where('id', '=', dedupeId)
+        .executeTakeFirst();
+      if (existing?.processed_at) return;
+      // A previous attempt failed. Retry it rather than ACKing the provider.
+      await this.bumpWebhook(dedupeId, null);
+    }
+
+    try {
+      await this.processWebhook(event);
+      await this.db
+        .updateTable('webhook_events')
+        .set({ processed_at: new Date(), last_error: null })
+        .where('id', '=', dedupeId)
+        .execute();
+    } catch (err) {
+      await this.bumpWebhook(dedupeId, (err as Error).message);
+      throw err;
+    }
+  }
+
+  private async bumpWebhook(id: string, error: string | null) {
+    await this.db
+      .updateTable('webhook_events')
+      .set({
+        attempts: sql`attempts + 1`,
+        last_error: error?.slice(0, 1000) ?? null,
+      })
+      .where('id', '=', id)
+      .execute()
+      .catch(() => undefined);
+  }
+
+  private async processWebhook(event: RazorpayWebhook) {
     const payment = event.payload?.payment?.entity;
     const refund = event.payload?.refund?.entity;
     switch (event.event) {
       case 'payment.captured':
       case 'order.paid':
         if (payment?.order_id)
-          await this.capture(payment.order_id, payment.id, payment.method ?? null);
+          await this.capture(payment.order_id, payment.id, payment.method ?? null, payment.amount);
         break;
       case 'payment.failed':
         this.logger.log(
@@ -154,7 +229,13 @@ interface RazorpayWebhook {
   created_at: number;
   payload?: {
     payment?: {
-      entity: { id: string; order_id: string; method?: string; error_description?: string };
+      entity: {
+        id: string;
+        order_id: string;
+        amount: number;
+        method?: string;
+        error_description?: string;
+      };
     };
     refund?: { entity: { id: string; payment_id: string } };
   };

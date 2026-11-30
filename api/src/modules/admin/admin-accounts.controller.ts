@@ -63,7 +63,7 @@ export class AdminAccountsController {
     return this.accounts.restaurant(id);
   }
 
-  @AdminRoles('ops', 'support', 'finance')
+  @AdminRoles('ops')
   @Get('restaurants/:id/documents')
   @ZodResponse({ type: RestaurantDocumentsDto })
   restaurantDocuments(@Param('id', ParseUUIDPipe) id: string) {
@@ -106,7 +106,7 @@ export class AdminAccountsController {
     return this.accounts.rider(id);
   }
 
-  @AdminRoles('ops', 'support', 'finance')
+  @AdminRoles('ops')
   @Get('riders/:id/documents')
   @ZodResponse({ type: RiderDocumentsDto })
   riderDocuments(@Param('id', ParseUUIDPipe) id: string) {

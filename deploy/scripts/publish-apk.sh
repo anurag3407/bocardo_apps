@@ -35,13 +35,24 @@ fi
 
 APK_URL="https://${API_DOMAIN}/releases/${FILE_NAME}"
 
-SECRET_LINE="$(grep -E '^APP_SECRET=' "$SHARED_DIR/api.env" | tail -n1 || true)"
-APP_SECRET="${SECRET_LINE#APP_SECRET=}"
-APP_SECRET="${APP_SECRET%\"}"
-APP_SECRET="${APP_SECRET#\"}"
-APP_SECRET="${APP_SECRET%\'}"
-APP_SECRET="${APP_SECRET#\'}"
-[[ -n "$APP_SECRET" ]] || die "APP_SECRET missing from $SHARED_DIR/api.env"
+read_secret() {
+  local name="$1"
+  local line value
+  line="$(grep -E "^${name}=" "$SHARED_DIR/api.env" | tail -n1 || true)"
+  value="${line#${name}=}"
+  value="${value%\"}"; value="${value#\"}"
+  value="${value%\'}"; value="${value#\'}"
+  printf '%s' "$value"
+}
+
+# Prefer the dedicated release secret; fall back to APP_SECRET for hosts that
+# have not been migrated yet.
+DEPLOY_SECRET="$(read_secret DEPLOY_SECRET)"
+if [[ -z "$DEPLOY_SECRET" ]]; then
+  DEPLOY_SECRET="$(read_secret APP_SECRET)"
+  warn "DEPLOY_SECRET missing from api.env; falling back to APP_SECRET"
+fi
+[[ -n "$DEPLOY_SECRET" ]] || die "DEPLOY_SECRET/APP_SECRET missing from $SHARED_DIR/api.env"
 
 json_payload() {
   if command -v python3 >/dev/null 2>&1; then
@@ -102,7 +113,7 @@ while (( SECONDS < deadline )); do
     --resolve "${API_DOMAIN}:443:127.0.0.1" \
     -X POST "https://${API_DOMAIN}/internal/releases" \
     -H 'content-type: application/json' \
-    -H "x-deploy-secret: ${APP_SECRET}" \
+    -H "x-deploy-secret: ${DEPLOY_SECRET}" \
     -d "$PAYLOAD" || true)"
   if [[ "$status" == "200" || "$status" == "201" ]]; then
     break

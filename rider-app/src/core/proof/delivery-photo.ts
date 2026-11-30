@@ -1,7 +1,43 @@
 import * as ImagePicker from 'expo-image-picker';
 import { supabase } from '../auth/supabase';
+import { kv } from '../storage/kv';
 
 const BUCKET = 'delivery-proofs';
+
+export interface DoorstepDraft {
+  uri: string;
+  lat?: number;
+  lng?: number;
+}
+
+const draftKey = (riderId: string, orderId: string) => `proof-draft:${riderId}:${orderId}`;
+
+/** The camera can kill the app; the captured local file must outlive the JS state. */
+export async function saveDoorstepDraft(
+  riderId: string,
+  orderId: string,
+  draft: DoorstepDraft,
+): Promise<void> {
+  await kv.setItem(draftKey(riderId, orderId), JSON.stringify(draft)).catch(() => undefined);
+}
+
+export async function loadDoorstepDraft(
+  riderId: string,
+  orderId: string,
+): Promise<DoorstepDraft | null> {
+  const raw = await kv.getItem(draftKey(riderId, orderId)).catch(() => null);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as DoorstepDraft;
+    return typeof parsed?.uri === 'string' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function clearDoorstepDraft(riderId: string, orderId: string): Promise<void> {
+  await kv.removeItem(draftKey(riderId, orderId)).catch(() => undefined);
+}
 
 export class CameraPermissionError extends Error {
   constructor() {

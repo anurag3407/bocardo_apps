@@ -93,7 +93,7 @@ export class CallsService {
         fromPhone,
         toPhone,
         timeLimitSeconds: CALL_TIME_LIMIT_S,
-        statusCallbackUrl: `${this.env.API_PUBLIC_URL}/webhooks/telephony/${this.telephony.name}?token=${this.env.TELEPHONY_WEBHOOK_TOKEN ?? ''}`,
+        statusCallbackUrl: `${this.env.API_PUBLIC_URL}/webhooks/telephony/${this.telephony.name}?token=${this.env.TELEPHONY_WEBHOOK_TOKEN ?? ''}&ref=${log.id}`,
       });
       await this.db
         .updateTable('call_logs')
@@ -118,17 +118,42 @@ export class CallsService {
     }
   }
 
-  async recordStatus(provider: string, token: string | undefined, body: Record<string, string>) {
+  async recordStatus(
+    provider: string,
+    token: string | undefined,
+    body: Record<string, string>,
+    ref?: string,
+  ) {
     if (!this.env.TELEPHONY_WEBHOOK_TOKEN || token !== this.env.TELEPHONY_WEBHOOK_TOKEN)
       throw AppError.unauthorized('Invalid token');
     if (provider !== this.telephony.name) return;
     const parsed = this.telephony.parseStatus(body);
     if (!parsed) return;
+
+    // Correlate by our own id when the provider echoes `ref` (it can fire
+    // before the create-call response gave us its CallSid), else by provider id.
+    const existing = ref
+      ? await this.db
+          .selectFrom('call_logs')
+          .select(['id', 'status'])
+          .where('id', '=', ref)
+          .where('provider', '=', provider)
+          .executeTakeFirst()
+      : await this.db
+          .selectFrom('call_logs')
+          .select(['id', 'status'])
+          .where('provider', '=', provider)
+          .where('provider_ref', '=', parsed.providerRef)
+          .executeTakeFirst();
+    if (!existing || existing.status === 'completed') return;
     await this.db
       .updateTable('call_logs')
-      .set({ status: parsed.status, duration_seconds: parsed.durationSeconds })
-      .where('provider', '=', provider)
-      .where('provider_ref', '=', parsed.providerRef)
+      .set({
+        status: parsed.status,
+        duration_seconds: parsed.durationSeconds,
+        provider_ref: parsed.providerRef,
+      })
+      .where('id', '=', existing.id)
       .execute();
   }
 

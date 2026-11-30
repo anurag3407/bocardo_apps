@@ -1,6 +1,7 @@
-import { CanActivate, ExecutionContext, Injectable, Logger } from '@nestjs/common';
+import { CanActivate, ExecutionContext, Inject, Injectable, Logger } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { FastifyRequest } from 'fastify';
+import { ENV, type Env } from '../../config/env';
 import { AppError } from '../errors/app-error';
 import type { AdminRole, AppRole, AuthUser } from './auth-user';
 import { ADMIN_ROLES, IS_PUBLIC, ROLES } from './decorators';
@@ -10,11 +11,18 @@ import { TokenVerifier } from './token-verifier';
 @Injectable()
 export class AuthGuard implements CanActivate {
   private readonly logger = new Logger(AuthGuard.name);
+  private readonly requireAdminMfa: boolean;
 
   constructor(
     private readonly reflector: Reflector,
     private readonly verifier: TokenVerifier,
-  ) {}
+    @Inject(ENV) env: Env,
+  ) {
+    // Default: enforce in strict production, relax in local dev/staging so the
+    // seeded demo admin (no TOTP) keeps working.
+    this.requireAdminMfa =
+      env.REQUIRE_ADMIN_MFA ?? (env.NODE_ENV === 'production' && !env.ALLOW_DEV_FALLBACKS);
+  }
 
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
     const targets = [ctx.getHandler(), ctx.getClass()];
@@ -47,6 +55,9 @@ export class AuthGuard implements CanActivate {
         user.adminRole === 'super_admin' ||
         (user.adminRole !== null && adminRoles.includes(user.adminRole));
       if (!isAdmin || !allowed) throw AppError.forbidden();
+      if (this.requireAdminMfa && user.assuranceLevel !== 'aal2') {
+        throw AppError.forbidden('Two-factor authentication is required for admin access');
+      }
     }
     return true;
   }

@@ -8,4 +8,6 @@ export interface AuthUser {
   adminRole: AdminRole | null;
   phone?: string;
   email?: string;
+  /** Supabase authenticator assurance level: "aal1" (single factor) or "aal2" (MFA). */
+  assuranceLevel?: 'aal1' | 'aal2';
 }

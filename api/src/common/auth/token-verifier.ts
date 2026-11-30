@@ -10,6 +10,8 @@ interface SupabaseClaims extends JWTPayload {
   app_roles?: AppRole[];
   admin_role?: AdminRole | null;
   is_blocked?: boolean;
+  aal?: 'aal1' | 'aal2';
+  amr?: Array<{ method?: string; timestamp?: number }>;
 }
 
 /**
@@ -34,6 +36,10 @@ export class TokenVerifier {
       audience: 'authenticated',
     });
     if (!payload.sub) throw new Error('token has no subject');
+    // Supabase includes `aal`/`amr` once MFA is enrolled; absent means AAL1.
+    const methods = (payload.amr ?? []).map((entry) => entry.method).filter(Boolean);
+    const assuranceLevel: 'aal1' | 'aal2' =
+      payload.aal === 'aal2' || methods.includes('totp') || methods.includes('mfa') ? 'aal2' : 'aal1';
     return {
       id: payload.sub,
       roles: payload.app_roles?.length ? payload.app_roles : ['customer'],
@@ -41,6 +47,7 @@ export class TokenVerifier {
       phone: payload.phone || undefined,
       email: payload.email || undefined,
       isBlocked: payload.is_blocked === true,
+      assuranceLevel,
     };
   }
 }

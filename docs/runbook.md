@@ -11,8 +11,10 @@
 | Mapbox public token | apps; secret token only if your Mapbox account requires it for SDK downloads |
 | Razorpay key id / secret / webhook secret | `api/.env`; webhook URL: `POST {API}/webhooks/razorpay` |
 | `APP_SECRET` (delivery OTP derivation) | `api/.env` — rotating it changes OTPs of in-flight orders |
+| `DEPLOY_SECRET` (release publishing) | `api/.env`; must differ from `APP_SECRET`. `write-config.sh` generates one on the VPS if absent |
+| `REQUIRE_ADMIN_MFA` | defaults to **true** in strict production; every admin API call needs an AAL2 (TOTP) session. The login screen offers TOTP enrollment |
 
-`NODE_ENV=production` refuses to boot with any in-memory/mock fallback.
+`NODE_ENV=production` (without `ALLOW_DEV_FALLBACKS`) refuses to boot with any in-memory/mock fallback, a mock payment provider, direct dialling, log SMS, or an admin session without MFA. `ALLOW_DEV_FALLBACKS` is parsed strictly: the string `"false"` is false, not true.
 
 ## SMS: TRAI DLT registration (India, before launch)
 Indian operators silently drop SMS that are not DLT-registered. One-time, takes ~1–2 weeks:
@@ -23,10 +25,19 @@ Indian operators silently drop SMS that are not DLT-registered. One-time, takes 
 4. Link the header and template to your SMS provider (MSG91) as the telemarketer; create the MSG91 OTP template with the same text. → `MSG91_OTP_TEMPLATE_ID`
 5. Supabase → Auth → Hooks → **Send SMS** → HTTPS `{API}/webhooks/auth/send-sms`, copy the secret → `SUPABASE_SEND_SMS_HOOK_SECRET`. Set `SMS_PROVIDER=msg91`.
 
-## SMS OTP: the two halves that must both be live
+## SMS OTP: mobile login vs the Supabase Send-SMS hook
 
-The app calls `POST /auth/otp-ticket`, then Supabase Auth generates the OTP and calls
-`POST /webhooks/auth/send-sms`; the API forwards it only for a ticketed number.
+The mobile apps send the OTP through **Firebase Phone Auth** (Play Integrity / App Attest on the
+device), then exchange the Firebase ID token at `POST /auth/firebase-phone`. The API verifies a
+limited-use Firebase **App Check** token when `OTP_HUMAN_CHECK=required`, checks that the token was
+issued by the phone provider, and only then mints a Supabase session. Firebase's own per-device,
+per-phone and per-project quotas are the spend guard on this path; the country allowlist runs
+before the session is minted, but only after Firebase has sent the SMS.
+
+The Supabase hook path below applies to **web/other Supabase-generated OTPs**: the client calls
+`POST /auth/otp-ticket`, Supabase generates the OTP and calls `POST /webhooks/auth/send-sms`; the
+API forwards it only for a ticketed number (atomic single-use ticket, per-phone/per-IP limits, and
+an hourly SMS budget enforced at send time).
 
 1. **Hook (Supabase)** → Authentication → Hooks → **Send SMS** → HTTPS, URI
    `https://api.bocardo.in/webhooks/auth/send-sms`, generate the secret (`v1,whsec_…`) and put the

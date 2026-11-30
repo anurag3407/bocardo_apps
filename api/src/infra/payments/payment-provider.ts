@@ -22,6 +22,14 @@ export interface PaymentProvider {
     signature: string;
   }): boolean;
   verifyWebhookSignature(rawBody: string, signature: string): boolean;
+  /**
+   * Provider-side reconciliation for an order whose webhook may have been lost.
+   * Returns the captured payment, or null when nothing has been captured yet.
+   * Must throw (not return null) when the provider cannot be reached.
+   */
+  findCapturedPayment(
+    providerOrderId: string,
+  ): Promise<{ providerPaymentId: string; method: string | null } | null>;
   refund(input: {
     providerPaymentId: string;
     amountPaise: number;

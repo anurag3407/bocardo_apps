@@ -3,6 +3,7 @@ import { loadEnv } from './env';
 const prodBase = {
   NODE_ENV: 'production',
   APP_SECRET: '0123456789abcdef0123456789abcdef',
+  DEPLOY_SECRET: 'deploy-secret-0123456789abcdef',
   DATABASE_URL: 'postgresql://postgres:pass@db.example.com:6543/postgres',
   SUPABASE_URL: 'https://proj.supabase.co',
   SUPABASE_SERVICE_ROLE_KEY: 'srv-key',
@@ -32,6 +33,27 @@ describe('loadEnv', () => {
 
   it('rejects SMS_PROVIDER=log in strict production', () => {
     expect(() => loadEnv({ ...prodBase, SMS_PROVIDER: 'log' })).toThrow(/SMS_PROVIDER/);
+  });
+
+  it('treats ALLOW_DEV_FALLBACKS="false" as false', () => {
+    expect(() =>
+      loadEnv({ ...prodBase, ALLOW_DEV_FALLBACKS: 'false', SMS_PROVIDER: 'log' }),
+    ).toThrow(/SMS_PROVIDER/);
+  });
+
+  it('treats ALLOW_DEV_FALLBACKS="true" as true', () => {
+    const env = loadEnv({
+      NODE_ENV: 'production',
+      ALLOW_DEV_FALLBACKS: 'true',
+      APP_SECRET: '0123456789abcdef0123456789abcdef',
+    });
+    expect(env.ALLOW_DEV_FALLBACKS).toBe(true);
+  });
+
+  it('requires a deploy secret distinct from APP_SECRET in strict production', () => {
+    expect(() => loadEnv({ ...prodBase, DEPLOY_SECRET: prodBase.APP_SECRET })).toThrow(
+      /DEPLOY_SECRET/,
+    );
   });
 
   it('rejects DEV_OTP_WEBHOOK_URL in strict production', () => {

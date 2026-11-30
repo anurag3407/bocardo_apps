@@ -135,6 +135,14 @@ export class OrderWorkflow {
     },
   ): Promise<Order> {
     const order = await this.lock(tx, input.orderId);
+    // Dispatch only exists on an order that is (or was) in flight. A late
+    // timer must not re-open a cancelled/rejected order and send offers.
+    if (['PAYMENT_PENDING', 'PAYMENT_FAILED', 'REJECTED', 'CANCELLED', 'UNDELIVERED'].includes(order.status))
+      throw AppError.conflict(
+        'ORDER_NOT_ACTIVE',
+        `Order is ${order.status.toLowerCase().replace('_', ' ')}`,
+        { status: order.status },
+      );
     if (input.from && !input.from.includes(order.dispatch_status)) {
       throw AppError.conflict(
         'DISPATCH_STATE_CHANGED',

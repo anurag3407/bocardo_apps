@@ -1,12 +1,21 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useEffect } from 'react';
+import { AppState } from 'react-native';
 import { refreshClaims } from '@/core/auth/auth-actions';
-import { enablePush, onNotificationTap, type PushData } from '@/core/notifications/push';
+import { enablePush, onNotificationTap, refreshPushRegistration, type PushData } from '@/core/notifications/push';
 
 /** Side effects that only make sense with a session: push registration + deep links from taps. */
 export function SignedInEffects() {
   const qc = useQueryClient();
+
+  // Foreground retry: recovers push when the first registration after login failed.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void refreshPushRegistration();
+    });
+    return () => sub.remove();
+  }, []);
 
   useEffect(() => {
     const handle = (data: PushData) => {

@@ -94,9 +94,11 @@ export async function enablePush(onForegroundMessage?: (data: PushData) => void)
 
   const messaging = getMessaging();
   await requestPermission(messaging);
-  await register(await getToken(messaging));
-
+  // Install the refresh listener before the first registration: a flaky login
+  // must not leave the device without push for the rest of the session.
   const offRefresh = onTokenRefresh(messaging, (token) => void register(token).catch(() => undefined));
+  const token = await getToken(messaging).catch(() => null);
+  if (token) await register(token).catch(() => undefined);
   const offMessage = onMessage(messaging, async (message) => {
     const rawData = (message.data ?? {}) as Record<string, string>;
     const data = rawData as PushData;
@@ -121,6 +123,17 @@ export async function enablePush(onForegroundMessage?: (data: PushData) => void)
     offRefresh();
     offMessage();
   };
+}
+
+/** Re-registers on foreground; recovers a login where the first getToken failed. */
+export async function refreshPushRegistration(): Promise<void> {
+  try {
+    const messaging = getMessaging();
+    const token = await getToken(messaging);
+    if (token) await register(token);
+  } catch {
+    // best effort
+  }
 }
 
 /** Routes a tap on a notification (foreground local, background FCM, or cold-start FCM) to the right screen. */

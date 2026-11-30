@@ -27,7 +27,8 @@ services:
     networks:
       - edge
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "-T", "3", "http://127.0.0.1:4000/health"]
+      # Readiness, not liveness: a DB-disconnected replica must not be rotated in.
+      test: ["CMD", "wget", "-qO-", "-T", "3", "http://127.0.0.1:4000/health/ready"]
       interval: 5s
       timeout: 3s
       retries: 3

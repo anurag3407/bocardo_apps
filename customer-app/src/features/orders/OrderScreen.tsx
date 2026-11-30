@@ -71,7 +71,13 @@ export function OrderScreen() {
         phone: me.data?.phone,
         description: `Order #${o.shortCode}`,
       });
-      await verifyPaymentWithRetry(id, paid);
+      const outcome = await verifyPaymentWithRetry(id, paid);
+      if (outcome === 'pending_webhook') {
+        Alert.alert(
+          'Payment received',
+          'We are confirming it with the restaurant. Do not pay again — this screen updates automatically.',
+        );
+      }
       if (cart.pendingOrder?.orderId === id) cart.clear();
       void qc.invalidateQueries({ queryKey: ['/orders'] });
       await refresh();

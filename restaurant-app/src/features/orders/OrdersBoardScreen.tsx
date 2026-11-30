@@ -23,7 +23,7 @@ export function OrdersBoardScreen() {
   useKeepAwake();
   const t = useTheme();
   const qc = useQueryClient();
-  const { current, isLoading: loadingOutlet, refetch: refetchOutlet } = useCurrentRestaurant();
+  const { current, isLoading: loadingOutlet, error: outletError, refetch: refetchOutlet } = useCurrentRestaurant();
   const rid = current?.id ?? '';
   const orders = usePartnerListOrders(rid, { scope: 'active', limit: 50 }, { query: { enabled: !!rid, refetchInterval: 10_000 } });
 
@@ -42,6 +42,8 @@ export function OrdersBoardScreen() {
   useRinger(items.some((o) => o.status === 'PLACED'));
 
   if (loadingOutlet) return <Loading />;
+  // A failed outlet fetch is not "no outlet" — the tablet must be able to retry.
+  if (outletError) return <ErrorState error={outletError} onRetry={() => void refetchOutlet()} />;
   if (!current) return <EmptyState icon="storefront-outline" title="No outlet found" />;
   if (current.status !== 'active') {
     return (

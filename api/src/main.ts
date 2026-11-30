@@ -39,6 +39,23 @@ async function bootstrap() {
   app.enableCors({ origin: env.CORS_ORIGINS.split(',').map((o) => o.trim()), credentials: true });
   app.useGlobalFilters(new HttpExceptionFilter());
   app.enableShutdownHooks();
+
+  // Twilio/Exotel post form-encoded telephony callbacks; Fastify has no parser
+  // for that content type, so register one (and keep rawBody for signatures).
+  const fastify = app.getHttpAdapter().getInstance();
+  fastify.addContentTypeParser(
+    'application/x-www-form-urlencoded',
+    { parseAs: 'string' },
+    (request, body, done) => {
+      (request as typeof request & { rawBody?: Buffer }).rawBody = Buffer.from(body as string);
+      try {
+        done(null, Object.fromEntries(new URLSearchParams(body as string)));
+      } catch (err) {
+        done(err as Error, undefined);
+      }
+    },
+  );
+
   app
     .getHttpAdapter()
     .getInstance()

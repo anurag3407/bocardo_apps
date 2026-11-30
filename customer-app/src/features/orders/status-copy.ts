@@ -28,6 +28,9 @@ export function statusHeadline(o: Pick<CustomerOrder, 'status' | 'dispatchStatus
       return { title: 'Order cancelled', subtitle: 'Any amount paid will be refunded to the original payment method' };
     case 'UNDELIVERED':
       return { title: 'Delivery unsuccessful', subtitle: 'We could not reach you at the delivery location' };
+    default:
+      // A newer backend may add a status this build does not know yet.
+      return { title: 'Order updated', subtitle: 'Pull to refresh for the latest status' };
   }
 }
 

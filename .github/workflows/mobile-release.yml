@@ -183,7 +183,8 @@ jobs:
               echo "ANDROID_KEY_PASSWORD=${ANDROID_KEY_PASSWORD}"
             } >>"$GITHUB_ENV"
           else
-            echo "Using debug.keystore for test APK signing"
+            echo "::error::ANDROID_KEYSTORE_BASE64 is not set. Refusing to publish a debug-signed production APK."
+            exit 1
           fi
 
       - name: Expo prebuild & Gradle release APK

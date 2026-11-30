@@ -151,8 +151,10 @@ const logger = new Logger('InfraModule');
           logger.warn('GOOGLE_MAPS_API_KEY not set — using straight-line distance estimates');
           return new HaversineGeoProvider();
         }
-        if (env.MAPBOX_ACCESS_TOKEN)
-          return new CachingGeoProvider(new MapboxGeoProvider(env.MAPBOX_ACCESS_TOKEN), kv);
+        if (env.MAPBOX_ACCESS_TOKEN) {
+          const budget = new MapsBudget(kv, env.MAPS_DAILY_MAPBOX_ELEMENTS);
+          return new CachingGeoProvider(new MapboxGeoProvider(env.MAPBOX_ACCESS_TOKEN, budget), kv);
+        }
         logger.warn('MAPBOX_ACCESS_TOKEN not set — using straight-line distance estimates');
         return new HaversineGeoProvider();
       },
@@ -166,6 +168,12 @@ const logger = new Logger('InfraModule');
             env.RAZORPAY_KEY_ID,
             env.RAZORPAY_KEY_SECRET,
             env.RAZORPAY_WEBHOOK_SECRET,
+          );
+        }
+        if (env.NODE_ENV === 'production' && !env.ALLOW_MOCK_PAYMENTS) {
+          // Never accept the literal "mock_ok" signature in a production process.
+          throw new Error(
+            'RAZORPAY_KEY_ID/RAZORPAY_KEY_SECRET are required in production (or set ALLOW_MOCK_PAYMENTS=true for staging)',
           );
         }
         logger.warn('RAZORPAY_* not set — using mock payment provider');

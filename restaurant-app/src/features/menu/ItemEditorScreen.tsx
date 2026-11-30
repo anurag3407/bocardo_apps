@@ -29,8 +29,8 @@ export function ItemEditorScreen() {
 
   const save = async () => {
     const pricePaise = Math.round(Number(form.price) * 100);
-    if (!form.name.trim() || !Number.isFinite(pricePaise) || pricePaise < 0 || !form.categoryId) {
-      return Alert.alert('Check the details', 'Name, category and a valid price are required.');
+    if (!form.name.trim() || !form.price.trim() || !Number.isFinite(pricePaise) || pricePaise < 100 || !form.categoryId) {
+      return Alert.alert('Check the details', 'Name, category and a valid price (at least ₹1) are required.');
     }
     setSaving(true);
     try {

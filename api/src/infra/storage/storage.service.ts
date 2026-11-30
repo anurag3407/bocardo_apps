@@ -45,6 +45,21 @@ export class StorageService {
       return null;
     }
   }
+
+  /** Best-effort hard delete for account-deletion requests. */
+  async remove(bucket: string, paths: string[]): Promise<void> {
+    if (!this.configured || !paths.length) return;
+    await Promise.all(
+      paths.map(async (path) => {
+        const res = await fetch(
+          `${this.env.SUPABASE_URL}/storage/v1/object/${bucket}/${encodePath(path)}`,
+          { method: 'DELETE', headers: this.headers },
+        ).catch(() => null);
+        if (!res?.ok && res?.status !== 404)
+          this.logger.warn(`deleting ${bucket}/${path} failed: ${res?.status}`);
+      }),
+    );
+  }
 }
 
 const encodePath = (path: string) => path.split('/').map(encodeURIComponent).join('/');

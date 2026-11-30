@@ -8,7 +8,7 @@ import { usersDeleteAccount } from '@/core/api/generated/users/users';
 import { useAppConfig } from '@/core/app-config/use-app-config';
 import { signOut } from '@/core/auth/auth-actions';
 import { env } from '@/core/config/env';
-import { Badge, Button, Card, Chip, Divider, IconBadge, Input, ListItem, Logo, RatingBadge, Row, Screen, spacing, Text, useTheme } from '@/ui';
+import { Badge, Button, Card, Chip, Divider, EmptyState, ErrorState, IconBadge, Input, ListItem, Logo, RatingBadge, Row, Screen, spacing, Text, useTheme } from '@/ui';
 import { useCurrentRestaurant } from './selected-restaurant';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -16,11 +16,12 @@ const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export function OutletScreen() {
   const t = useTheme();
   const config = useAppConfig();
-  const { current, restaurants, select, refetch } = useCurrentRestaurant();
+  const { current, restaurants, select, refetch, error } = useCurrentRestaurant();
   const [prep, setPrep] = useState<string | null>(null);
   const [hours, setHours] = useState<Record<number, { opensAt: string; closesAt: string }> | null>(null);
 
-  if (!current) return null;
+  if (error) return <Screen><ErrorState error={error} onRetry={() => void refetch()} /></Screen>;
+  if (!current) return <Screen><EmptyState icon="storefront-outline" title="No outlet found" message="Pull down to retry once the outlet is approved." /></Screen>;
   const rid = current.id;
   const isManager = current.memberRole !== 'staff';
   const editedHours = hours ?? Object.fromEntries(DAYS.map((_, d) => [d, current.hours.find((h) => h.dayOfWeek === d) ?? { opensAt: '', closesAt: '' }]));

@@ -3,6 +3,7 @@ import { sql } from 'kysely';
 import { AppError } from '../../common/errors/app-error';
 import { DB, json, type Db, type Executor } from '../../infra/database/database';
 import type { ClientApp } from '../../infra/database/db.types';
+import { StorageService } from '../../infra/storage/storage.service';
 import { AuditService } from '../../platform/audit/audit.service';
 import { ACTIVE_ORDER_STATUSES } from '../orders/domain/order-state-machine';
 import { normalizeOtpPhone } from '../otp/otp-rules';
@@ -27,6 +28,7 @@ export class UsersService {
   constructor(
     @Inject(DB) private readonly db: Db,
     private readonly audit: AuditService,
+    private readonly storage: StorageService,
   ) {}
 
   async getProfile(userId: string): Promise<ProfileDto> {
@@ -98,6 +100,7 @@ export class UsersService {
         'Please wait until your active delivery is completed',
       );
 
+    const storagePaths: string[] = [];
     await this.db.transaction().execute(async (tx) => {
       await tx
         .updateTable('profiles')
@@ -106,35 +109,90 @@ export class UsersService {
           phone: null,
           email: null,
           avatar_url: null,
+          roles: ['customer'],
+          admin_role: null,
           deleted_at: new Date(),
           is_blocked: true,
         })
         .where('id', '=', userId)
         .execute();
-      await tx
-        .updateTable('addresses')
-        .set({ deleted_at: new Date() })
-        .where('user_id', '=', userId)
-        .execute();
-      await tx
+      // Addresses are personal data; past orders keep their JSON snapshot.
+      await tx.deleteFrom('addresses').where('user_id', '=', userId).execute();
+      const rider = await tx
         .updateTable('riders')
         .set({
           is_online: false,
           current_order_id: null,
           aadhaar_number: null,
+          aadhaar_front_path: null,
+          aadhaar_back_path: null,
           pan_number: null,
+          pan_card_path: null,
+          license_number: null,
+          license_front_path: null,
+          license_back_path: null,
+          rc_number: null,
+          rc_document_path: null,
           bank_account_number: null,
           bank_ifsc: null,
           bank_beneficiary_name: null,
-          license_number: null,
-          rc_number: null,
+          bank_cheque_document_path: null,
           current_address: null,
           emergency_contact_phone: null,
         })
         .where('id', '=', userId)
+        .returning([
+          'aadhaar_front_path',
+          'aadhaar_back_path',
+          'pan_card_path',
+          'license_front_path',
+          'license_back_path',
+          'rc_document_path',
+          'bank_cheque_document_path',
+        ])
+        .executeTakeFirst();
+      if (rider)
+        storagePaths.push(
+          ...Object.values(rider).filter((p): p is string => typeof p === 'string' && p.length > 0),
+        );
+
+      // KYC documents uploaded for restaurants this user owns.
+      const owned = await tx
+        .selectFrom('restaurant_members')
+        .select('restaurant_id')
+        .where('user_id', '=', userId)
         .execute();
+      if (owned.length) {
+        const restaurants = await tx
+          .updateTable('restaurants')
+          .set({
+            fssai_document_path: null,
+            pan_document_path: null,
+            gst_document_path: null,
+            bank_cheque_document_path: null,
+          })
+          .where(
+            'id',
+            'in',
+            owned.map((o) => o.restaurant_id),
+          )
+          .returning([
+            'fssai_document_path',
+            'pan_document_path',
+            'gst_document_path',
+            'bank_cheque_document_path',
+          ])
+          .execute();
+        for (const r of restaurants)
+          storagePaths.push(
+            ...Object.values(r).filter((p): p is string => typeof p === 'string' && p.length > 0),
+          );
+      }
       await tx.deleteFrom('device_tokens').where('user_id', '=', userId).execute();
     });
+
+    // Storage deletion is best-effort but reported; the DB no longer references it.
+    await this.storage.remove('kyc-documents', storagePaths);
   }
 
   async appConfig(app: ClientApp) {
@@ -233,10 +291,12 @@ export class UsersService {
     if (!parsed.ok) {
       throw AppError.badRequest(parsed.reason, 'Enter a valid 10-digit Indian mobile number');
     }
+    // profiles.phone is stored in E.164 (from Supabase Auth); older rows and
+    // admin-entered values may be digits-only. Match both.
     const profile = await this.db
       .selectFrom('profiles')
       .select(['id', 'deleted_at'])
-      .where('phone', '=', parsed.phone)
+      .where('phone', 'in', [parsed.phone, `+${parsed.phone}`])
       .executeTakeFirst();
 
     await this.db.transaction().execute(async (tx) => {
@@ -255,7 +315,9 @@ export class UsersService {
           .execute();
       }
       await this.audit.record(tx, {
-        actorId: profile?.id ?? null,
+        // The web form is unauthenticated; never attribute the request to the
+        // account owner (that would let anyone forge the victim's audit trail).
+        actorId: null,
         action: 'account.deletion_requested',
         entityType: 'user',
         entityId: profile?.id,

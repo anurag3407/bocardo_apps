@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { ExternalLink, FileCheck, AlertCircle, CheckCircle2, Building2, CreditCard, ShieldCheck, X, MapPin, Phone, Mail, User } from 'lucide-react';
 import { Badge, Button } from '@/components/ui';
 import { useAdminAccountsRestaurantDocuments } from '@/core/api/generated/admin/admin';
+import { can } from '@/core/auth/claims';
+import { useAdmin } from '@/core/auth/use-admin';
 import type { AdminRestaurant } from '@/core/api/generated/model';
 import { statusTone } from '@/lib/format';
 
@@ -35,12 +37,13 @@ export function RestaurantReviewModal({
   onEditTerms,
   loading,
 }: RestaurantReviewModalProps) {
+  const { role } = useAdmin();
   const [rejecting, setRejecting] = useState(false);
   const [suspending, setSuspending] = useState(false);
   const [customReason, setCustomReason] = useState('');
 
   const docsQuery = useAdminAccountsRestaurantDocuments(restaurant?.id ?? '', {
-    query: { enabled: !!restaurant?.id },
+    query: { enabled: !!restaurant?.id && can(role, 'ops') },
   });
 
   if (!restaurant) return null;

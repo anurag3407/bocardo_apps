@@ -4,6 +4,8 @@ import { sql } from 'kysely';
 import { DB, type Db } from '../../infra/database/database';
 import { JobRegistry } from '../../infra/jobs/jobs';
 import { KV_STORE, type KvStore } from '../../infra/kv/kv-store';
+import { PAYMENT_PROVIDER, type PaymentProvider } from '../../infra/payments/payment-provider';
+import { OutboxService } from '../../platform/outbox/outbox.service';
 import { CouponsService } from '../promotions/coupons.service';
 import { ORDER_TIMEOUTS, OrderWorkflow, SYSTEM } from './order-workflow.service';
 
@@ -21,6 +23,8 @@ export class OrdersJobs implements OnModuleInit {
     private readonly registry: JobRegistry,
     private readonly workflow: OrderWorkflow,
     private readonly coupons: CouponsService,
+    @Inject(PAYMENT_PROVIDER) private readonly provider: PaymentProvider,
+    private readonly outbox: OutboxService,
   ) {}
 
   onModuleInit() {
@@ -66,6 +70,46 @@ export class OrdersJobs implements OnModuleInit {
   }
 
   async paymentExpiry(orderId: string) {
+    // Reconcile with the gateway before failing: webhooks can be delayed past
+    // the timeout, and failing a paid order strands the customer's money.
+    const snapshot = await this.db
+      .selectFrom('orders')
+      .select(['status'])
+      .where('id', '=', orderId)
+      .executeTakeFirst();
+    if (!snapshot || snapshot.status !== 'PAYMENT_PENDING') return;
+
+    const pending = await this.db
+      .selectFrom('payments')
+      .select(['provider_order_id', 'amount_paise'])
+      .where('order_id', '=', orderId)
+      .where('status', '=', 'pending')
+      .executeTakeFirst();
+    if (pending) {
+      let captured: Awaited<ReturnType<PaymentProvider['findCapturedPayment']>>;
+      try {
+        captured = await this.provider.findCapturedPayment(pending.provider_order_id);
+      } catch (err) {
+        // Gateway unreachable: leave the order pending and let the watchdog try
+        // again rather than declaring a possibly-paid order failed.
+        this.logger.warn(`payment expiry reconciliation deferred for ${orderId}: ${(err as Error).message}`);
+        return;
+      }
+      if (captured) {
+        await this.db
+          .transaction()
+          .execute((tx) =>
+            this.outbox.enqueue(tx, 'payment.capture', {
+              providerOrderId: pending.provider_order_id,
+              providerPaymentId: captured!.providerPaymentId,
+              method: captured!.method,
+              amountPaise: pending.amount_paise,
+            }),
+          );
+        return;
+      }
+    }
+
     await this.workflow.run(async (tx) => {
       const order = await this.workflow.lock(tx, orderId);
       if (order.status !== 'PAYMENT_PENDING') return;

@@ -99,13 +99,28 @@ export class OutboxProcessor implements OnModuleInit, OnApplicationShutdown {
     attempts: number;
   }) {
     try {
-      for (const handler of this.registry.handlersFor(row.topic)) await handler(row.payload);
+      // Run every handler even if one fails: a notification/push failure must
+      // not stop the refund or ledger handler on the same event. All money
+      // handlers are idempotent, so a retry is safe.
+      const errors: Error[] = [];
+      for (const handler of this.registry.handlersFor(row.topic)) {
+        try {
+          await handler(row.payload);
+        } catch (err) {
+          errors.push(err as Error);
+        }
+      }
+      if (errors.length) {
+        throw errors.length === 1
+          ? errors[0]
+          : new Error(errors.map((e) => e.message).join('; '));
+      }
       await this.outbox.markProcessed(row.id);
     } catch (err) {
       const message = (err as Error).message;
       if (row.attempts >= MAX_ATTEMPTS) {
         this.logger.error(`outbox #${row.id} (${row.topic}) dead-lettered: ${message}`);
-        await this.outbox.markProcessed(row.id);
+        await this.outbox.markDeadLetter(row.id, message);
         return;
       }
       this.logger.warn(

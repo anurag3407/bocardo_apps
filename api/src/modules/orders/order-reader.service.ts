@@ -158,12 +158,19 @@ export class OrderReader {
 
 export function pricingOf(order: Order) {
   const p = order.pricing as Record<string, unknown>;
+  const rainSurchargePaise = Number(p.rainSurchargePaise ?? 0);
+  // orders.delivery_fee_paise stores delivery + rain; the pricing snapshot has
+  // the components separately. Prefer the snapshot so quotes and details agree.
+  const deliveryFeePaise =
+    p.deliveryFeePaise === undefined
+      ? order.delivery_fee_paise - rainSurchargePaise
+      : Number(p.deliveryFeePaise);
   return {
     itemTotalPaise: order.item_total_paise,
     packagingFeePaise: order.packaging_fee_paise,
-    deliveryFeePaise: order.delivery_fee_paise,
+    deliveryFeePaise,
     deliveryFeeWaivedPaise: Number(p.deliveryFeeWaivedPaise ?? 0),
-    rainSurchargePaise: Number(p.rainSurchargePaise ?? 0),
+    rainSurchargePaise,
     platformFeePaise: order.platform_fee_paise,
     discountPaise: order.discount_paise,
     taxPaise: order.tax_paise,

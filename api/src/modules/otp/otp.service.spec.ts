@@ -79,7 +79,7 @@ describe('OtpService.exchangeFirebasePhone', () => {
 
   it('rejects non-Indian phone numbers', async () => {
     (getAuth as jest.Mock).mockReturnValue({
-      verifyIdToken: jest.fn().mockResolvedValue({ uid: 'u1', phone_number: '+14155551234' }),
+      verifyIdToken: jest.fn().mockResolvedValue({ uid: 'u1', phone_number: '+14155551234', firebase: { sign_in_provider: 'phone' } }),
     });
     const { svc } = makeService();
     await expect(
@@ -89,7 +89,7 @@ describe('OtpService.exchangeFirebasePhone', () => {
 
   it('creates a Supabase user and exchanges for a session when phone is new', async () => {
     (getAuth as jest.Mock).mockReturnValue({
-      verifyIdToken: jest.fn().mockResolvedValue({ uid: 'u1', phone_number: '+919876543210' }),
+      verifyIdToken: jest.fn().mockResolvedValue({ uid: 'u1', phone_number: '+919876543210', firebase: { sign_in_provider: 'phone' } }),
     });
     const fetchMock = jest
       .fn()
@@ -112,7 +112,7 @@ describe('OtpService.exchangeFirebasePhone', () => {
 
   it('updates an existing Supabase user and returns a fresh session', async () => {
     (getAuth as jest.Mock).mockReturnValue({
-      verifyIdToken: jest.fn().mockResolvedValue({ uid: 'u1', phone_number: '+919876543210' }),
+      verifyIdToken: jest.fn().mockResolvedValue({ uid: 'u1', phone_number: '+919876543210', firebase: { sign_in_provider: 'phone' } }),
     });
     const fetchMock = jest
       .fn()
@@ -133,7 +133,7 @@ describe('OtpService.exchangeFirebasePhone', () => {
 
   it('omits Authorization Bearer header when using new sb_secret_ key', async () => {
     (getAuth as jest.Mock).mockReturnValue({
-      verifyIdToken: jest.fn().mockResolvedValue({ uid: 'u1', phone_number: '+919876543210' }),
+      verifyIdToken: jest.fn().mockResolvedValue({ uid: 'u1', phone_number: '+919876543210', firebase: { sign_in_provider: 'phone' } }),
     });
     const fetchMock = jest
       .fn()

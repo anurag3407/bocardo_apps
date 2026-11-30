@@ -49,7 +49,7 @@ export class DispatchHandlers implements OnModuleInit {
     const stuck = await this.db
       .selectFrom('orders as o')
       .select('o.id')
-      .where('o.dispatch_status', '=', 'SEARCHING')
+      .where('o.dispatch_status', 'in', ['UNASSIGNED', 'SEARCHING', 'FAILED'])
       .where('o.rider_id', 'is', null)
       .where('o.status', 'in', ['ACCEPTED', 'READY'])
       .where('o.updated_at', '<', new Date(Date.now() - 90_000))
@@ -92,7 +92,10 @@ export class DispatchHandlers implements OnModuleInit {
     for (const row of busy) {
       const staleMs = now - (row.last_seen_at?.getTime() ?? 0);
       const pickedUp = row.dispatch_status === 'PICKED' || row.dispatch_status === 'AT_DROP';
-      if (!pickedUp && staleMs > STALE_REASSIGN_MS) {
+      // A rider who already reached the restaurant may be physically picking the
+      // food up; never reassign under them. Ops gets the stale alert instead.
+      const atRestaurant = row.dispatch_status === 'AT_RESTAURANT';
+      if (!pickedUp && !atRestaurant && staleMs > STALE_REASSIGN_MS) {
         this.logger.warn(
           `reassigning ${row.short_code}: rider ${row.rider_id} silent for ${Math.round(staleMs / 1000)}s`,
         );
@@ -102,10 +105,12 @@ export class DispatchHandlers implements OnModuleInit {
         continue;
       }
       if (
-        await this.kv.set(`alerted:stale:${row.order_id}`, 1, {
-          ttlSeconds: 600,
-          onlyIfAbsent: true,
-        })
+        await this.kv
+          .set(`alerted:stale:${row.order_id}`, 1, {
+            ttlSeconds: 600,
+            onlyIfAbsent: true,
+          })
+          .catch(() => true)
       ) {
         await this.realtime
           .publish({
@@ -135,6 +140,8 @@ export class DispatchHandlers implements OnModuleInit {
   }
 
   private acquire(key: string, ttlSeconds: number) {
-    return this.kv.set(key, 1, { ttlSeconds, onlyIfAbsent: true }).catch(() => false);
+    // Fail open: a cache outage must not disable every watchdog. Handlers are
+    // state-guarded, so a duplicate sweep cannot double-assign an order.
+    return this.kv.set(key, 1, { ttlSeconds, onlyIfAbsent: true }).catch(() => true);
   }
 }

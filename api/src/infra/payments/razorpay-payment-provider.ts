@@ -64,6 +64,23 @@ export class RazorpayPaymentProvider implements PaymentProvider {
     return safeEqualHex(expected, signature);
   }
 
+  async findCapturedPayment(providerOrderId: string) {
+    // Bounded so a stalled gateway cannot hold the expiry job open.
+    const timeout = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error('razorpay order payments timed out')), 8000),
+    );
+    const res = (await Promise.race([
+      this.client.orders.fetchPayments(providerOrderId) as unknown as Promise<{
+        items?: Array<{ id: string; status?: string; method?: string }>;
+      }>,
+      timeout,
+    ])) as { items?: Array<{ id: string; status?: string; method?: string }> };
+    const captured = (res.items ?? []).find((p) => p.status === 'captured');
+    return captured
+      ? { providerPaymentId: captured.id, method: captured.method ?? null }
+      : null;
+  }
+
   async refund({
     providerPaymentId,
     amountPaise,

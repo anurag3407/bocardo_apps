@@ -96,7 +96,7 @@ export class UsersController {
     @Headers('x-deploy-secret') secret: string | undefined,
     @Body() body: PublishReleaseDto,
   ) {
-    if (!verifyDeploySecret(secret, this.env.APP_SECRET)) {
+    if (!verifyDeploySecret(secret, this.env.DEPLOY_SECRET ?? this.env.APP_SECRET)) {
       throw AppError.unauthorized('Invalid deploy secret');
     }
     return this.users.publishRelease(body);

@@ -43,9 +43,11 @@ export async function httpClient<T>(url: string, init: RequestInit = {}): Promis
   }
   const text = await res.text();
   let body: any;
+  let parsed = true;
   try {
     body = text ? JSON.parse(text) : undefined;
   } catch {
+    parsed = false;
     body = undefined;
   }
   if (!res.ok) {
@@ -57,6 +59,11 @@ export async function httpClient<T>(url: string, init: RequestInit = {}): Promis
       err.details,
       body?.requestId,
     );
+  }
+  if (text && !parsed) {
+    // Captive portals/proxies return HTML with a 200; do not hand `undefined`
+    // to screens that expect a model.
+    throw new ApiError(res.status, 'INVALID_RESPONSE', 'The server returned an unexpected response');
   }
   return body as T;
 }

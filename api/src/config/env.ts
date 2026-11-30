@@ -5,16 +5,45 @@ const optionalString = z
   .optional()
   .transform((v) => (v && v.trim() !== '' ? v : undefined));
 
+/**
+ * Strict boolean. `z.coerce.boolean()` is unsafe for env vars because
+ * `Boolean("false") === true`; an operator trying to disable a flag would
+ * silently enable it.
+ */
+export const envBoolean = z
+  .union([z.boolean(), z.string()])
+  .transform((value, ctx) => {
+    if (typeof value === 'boolean') return value;
+    const normalized = value.trim().toLowerCase();
+    if (['true', '1', 'yes', 'on'].includes(normalized)) return true;
+    if (['false', '0', 'no', 'off', ''].includes(normalized)) return false;
+    ctx.addIssue({
+      code: 'custom',
+      message: 'must be one of true/false/1/0/yes/no/on/off',
+    });
+    return z.NEVER;
+  });
+
 export const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     /** Allow in-memory / direct / log fallback providers even when NODE_ENV=production (useful for staging / Render test deploys). */
-    ALLOW_DEV_FALLBACKS: z.coerce.boolean().default(false),
+    ALLOW_DEV_FALLBACKS: envBoolean.default(false),
     PORT: z.coerce.number().int().default(4000),
     API_PUBLIC_URL: z.string().url().default('http://localhost:4000'),
     CORS_ORIGINS: z.string().default('http://localhost:3000'),
     /** Server secret for derived values (delivery OTPs). Rotate with care: in-flight OTPs change. */
     APP_SECRET: z.string().min(16).default('dev-only-insecure-app-secret'),
+    /**
+     * Secret for the internal release-publishing endpoint. Must be different from
+     * APP_SECRET: the deploy pipeline is lower-trust than the delivery-OTP key.
+     * Falls back to APP_SECRET with a warning until operators rotate.
+     */
+    DEPLOY_SECRET: optionalString,
+    /** Require an AAL2 (TOTP) session for every admin request. */
+    REQUIRE_ADMIN_MFA: envBoolean.optional(),
+    /** Permit the mock payment provider in production (staging only). */
+    ALLOW_MOCK_PAYMENTS: envBoolean.default(false),
 
     DATABASE_URL: z.string().default('postgresql://postgres:postgres@127.0.0.1:54322/postgres'),
     DATABASE_POOL_MAX: z.coerce.number().int().default(10),
@@ -39,6 +68,8 @@ export const envSchema = z
     /** Hard daily caps on billable Google events; beyond them the API degrades to estimates. */
     MAPS_DAILY_ROUTE_ELEMENTS: z.coerce.number().int().positive().default(10_000),
     MAPS_DAILY_PLACES_CALLS: z.coerce.number().int().positive().default(10_000),
+    /** Day cap for Mapbox matrix/route calls; beyond it the API degrades to estimates. */
+    MAPS_DAILY_MAPBOX_ELEMENTS: z.coerce.number().int().positive().default(50_000),
 
     TELEPHONY_PROVIDER: z.enum(['exotel', 'twilio', 'direct']).default('direct'),
     EXOTEL_SID: optionalString,
@@ -141,6 +172,33 @@ export const envSchema = z
         code: 'custom',
         path: ['APP_SECRET'],
         message: 'set a real secret in production',
+      });
+    }
+    if (env.REQUIRE_ADMIN_MFA === false) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['REQUIRE_ADMIN_MFA'],
+        message: 'must not be disabled in strict production',
+      });
+    }
+    if (env.ALLOW_MOCK_PAYMENTS) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['ALLOW_MOCK_PAYMENTS'],
+        message: 'must not be enabled in strict production',
+      });
+    }
+    if (!env.DEPLOY_SECRET) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['DEPLOY_SECRET'],
+        message: 'required in strict production (must differ from APP_SECRET)',
+      });
+    } else if (env.DEPLOY_SECRET === env.APP_SECRET) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['DEPLOY_SECRET'],
+        message: 'must differ from APP_SECRET',
       });
     }
     const required: (keyof typeof env)[] = [

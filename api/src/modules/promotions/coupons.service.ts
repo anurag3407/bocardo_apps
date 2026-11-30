@@ -86,6 +86,34 @@ export class CouponsService implements OnModuleInit {
    * two concurrent orders cannot both take the last available use.
    */
   async redeem(tx: Tx, coupon: Coupon, userId: string, orderId: string, discountPaise: number) {
+    // The per-user and first-order checks in evaluate() are read-then-act. Take
+    // a transaction-scoped lock per (coupon,user) and re-check before writing.
+    await sql`select pg_advisory_xact_lock(hashtext(${`coupon:${coupon.id}:${userId}`}))`.execute(tx);
+
+    const { used } = await tx
+      .selectFrom('coupon_redemptions')
+      .select((eb) => eb.fn.countAll<number>().as('used'))
+      .where('coupon_id', '=', coupon.id)
+      .where('user_id', '=', userId)
+      .executeTakeFirstOrThrow();
+    if (Number(used) >= coupon.per_user_limit)
+      throw AppError.unprocessable('COUPON_LIMIT_REACHED', 'You have already used this coupon');
+
+    if (coupon.first_order_only) {
+      const prior = await tx
+        .selectFrom('orders')
+        .select('id')
+        .where('customer_id', '=', userId)
+        .where('id', '!=', orderId)
+        .where('status', 'not in', ['PAYMENT_FAILED', 'CANCELLED', 'REJECTED'])
+        .executeTakeFirst();
+      if (prior)
+        throw AppError.unprocessable(
+          'COUPON_FIRST_ORDER_ONLY',
+          'This coupon is only valid on your first order',
+        );
+    }
+
     const claimed = await tx
       .updateTable('coupons')
       .set({ used_count: sql`used_count + 1` })

@@ -41,7 +41,9 @@ export class TrackingService {
 
     const points = [...batch.points]
       .filter((p) => new Date(p.recordedAt).getTime() <= Date.now() + MAX_FUTURE_SKEW_MS)
-      .sort((a, b) => a.recordedAt.localeCompare(b.recordedAt));
+      // ISO strings with different fractional precision do not sort correctly
+      // lexicographically (".500Z" < "Z" as strings).
+      .sort((a, b) => new Date(a.recordedAt).getTime() - new Date(b.recordedAt).getTime());
     let previous = await this.pool.location(riderId).catch(() => null);
     const accepted: typeof points = [];
     let mockSeen = false;
@@ -81,7 +83,15 @@ export class TrackingService {
         speedMps: latest.speedMps ?? null,
         at: latest.recordedAt,
       };
-      await this.pool.updateLocation(riderId, rider.city_id, live);
+      try {
+        // Busy riders are not dispatch candidates; keeping them out of the GEO
+        // set stops them crowding the nearest-N window.
+        await this.pool.updateLocation(riderId, rider.city_id, live, !rider.current_order_id);
+      } catch (err) {
+        // Redis outage must not prevent the Postgres heartbeat below, or every
+        // rider looks stale the moment Redis returns.
+        this.logger.warn(`live location update failed for ${riderId}: ${(err as Error).message}`);
+      }
       if (rider.current_order_id) {
         this.realtime
           .publish({

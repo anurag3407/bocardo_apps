@@ -16,6 +16,8 @@ export interface KvStore {
     opts?: { ttlSeconds?: number; onlyIfAbsent?: boolean },
   ): Promise<boolean>;
   del(...keys: string[]): Promise<void>;
+  /** Atomic GETDEL: returns the value and removes the key in one operation. */
+  getdel<T>(key: string): Promise<T | null>;
   /** Increments and, on the first increment, sets the TTL (fixed-window counters). */
   incr(key: string, ttlSeconds?: number): Promise<number>;
 

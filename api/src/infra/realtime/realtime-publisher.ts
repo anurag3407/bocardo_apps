@@ -31,6 +31,9 @@ export class RealtimePublisher {
         Authorization: `Bearer ${this.env.SUPABASE_SERVICE_ROLE_KEY}`,
       },
       body: JSON.stringify({ messages: messages.map((m) => ({ ...m, private: true })) }),
+      // A stalled realtime endpoint must never wedge the outbox, which also
+      // carries refunds, settlement and rider release.
+      signal: AbortSignal.timeout(4000),
     });
     if (!res.ok) throw new Error(`realtime broadcast failed: ${res.status} ${await res.text()}`);
   }

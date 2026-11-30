@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { sql } from 'kysely';
 import { AppError } from '../../common/errors/app-error';
 import { iso } from '../../common/http/schemas';
 import { generateShortCode } from '../../common/utils/codes';
@@ -62,9 +63,9 @@ export class OrdersService {
     if (order.payment_method === 'cod')
       return { order: await this.reader.customerView(order.id, userId), payment: null };
 
+    let payment: Awaited<ReturnType<OrdersService['openPaymentSession']>>;
     try {
-      const payment = await this.openPaymentSession(order);
-      return { order: await this.reader.customerView(order.id, userId), payment };
+      payment = await this.openPaymentSession(order);
     } catch (err) {
       this.logger.error(`payment session failed for ${order.id}: ${(err as Error).message}`);
       await this.workflow.run((tx) =>
@@ -81,6 +82,8 @@ export class OrdersService {
         'Could not start the payment, please try again',
       );
     }
+    // A transient read failure must not mark a perfectly payable order failed.
+    return { order: await this.reader.customerView(order.id, userId), payment };
   }
 
   /** Re-opens checkout for an order still awaiting payment (app was killed, user retried). */
@@ -268,41 +271,53 @@ export class OrdersService {
         })
       : null;
 
-    await tx
-      .insertInto('orders')
-      .values({
-        id: orderId,
-        short_code: generateShortCode(),
-        customer_id: userId,
-        restaurant_id: quote.restaurantId,
-        city_id: quote.cityId,
-        zone_id: quote.zoneId,
-        status: 'PAYMENT_PENDING',
-        payment_method: input.paymentMethod,
-        delivery_address: json(quote.address),
-        pickup_lat: quote.pickup.lat,
-        pickup_lng: quote.pickup.lng,
-        drop_lat: quote.address.lat,
-        drop_lng: quote.address.lng,
-        distance_m: quote.distanceM,
-        item_total_paise: quote.pricing.itemTotalPaise,
-        packaging_fee_paise: quote.pricing.packagingFeePaise,
-        delivery_fee_paise: quote.pricing.deliveryFeePaise + quote.pricing.rainSurchargePaise,
-        platform_fee_paise: quote.pricing.platformFeePaise,
-        tax_paise: quote.pricing.taxPaise,
-        discount_paise: quote.pricing.discountPaise,
-        tip_paise: quote.pricing.tipPaise,
-        total_paise: quote.pricing.totalPaise,
-        pricing: json(quote.pricing),
-        coupon_id: coupon?.id ?? null,
-        prep_minutes: quote.prepMinutes,
-        estimated_delivery_at: new Date(
-          Date.now() + (quote.prepMinutes * 60 + quote.travelSeconds + 300) * 1000,
-        ),
-        delivery_otp_hash: deliveryOtpHash(this.env.APP_SECRET, orderId),
-        customer_note: input.customerNote ?? null,
-      })
-      .execute();
+    // short_code is UNIQUE; a collision must retry, not surface as a 500.
+    let created = false;
+    for (let attempt = 0; attempt < 6 && !created; attempt++) {
+      const inserted = await tx
+        .insertInto('orders')
+        .values({
+          id: orderId,
+          short_code: generateShortCode(),
+          customer_id: userId,
+          restaurant_id: quote.restaurantId,
+          city_id: quote.cityId,
+          zone_id: quote.zoneId,
+          status: 'PAYMENT_PENDING',
+          payment_method: input.paymentMethod,
+          delivery_address: json(quote.address),
+          pickup_lat: quote.pickup.lat,
+          pickup_lng: quote.pickup.lng,
+          drop_lat: quote.address.lat,
+          drop_lng: quote.address.lng,
+          distance_m: quote.distanceM,
+          item_total_paise: quote.pricing.itemTotalPaise,
+          packaging_fee_paise: quote.pricing.packagingFeePaise,
+          delivery_fee_paise: quote.pricing.deliveryFeePaise + quote.pricing.rainSurchargePaise,
+          platform_fee_paise: quote.pricing.platformFeePaise,
+          tax_paise: quote.pricing.taxPaise,
+          discount_paise: quote.pricing.discountPaise,
+          tip_paise: quote.pricing.tipPaise,
+          total_paise: quote.pricing.totalPaise,
+          pricing: json(quote.pricing),
+          coupon_id: coupon?.id ?? null,
+          prep_minutes: quote.prepMinutes,
+          estimated_delivery_at: new Date(
+            Date.now() + (quote.prepMinutes * 60 + quote.travelSeconds + 300) * 1000,
+          ),
+          delivery_otp_hash: deliveryOtpHash(this.env.APP_SECRET, orderId),
+          customer_note: input.customerNote ?? null,
+        })
+        .onConflict((oc) => oc.column('short_code').doNothing())
+        .returning('id')
+        .executeTakeFirst();
+      created = Boolean(inserted);
+    }
+    if (!created)
+      throw AppError.conflict(
+        'ORDER_CREATE_FAILED',
+        'Could not allocate an order reference, please retry',
+      );
 
     await tx
       .insertInto('order_items')
@@ -347,20 +362,62 @@ export class OrdersService {
   }
 
   private async openPaymentSession(order: Order) {
-    const session = await this.payments.createOrder({
-      amountPaise: order.total_paise,
-      receipt: order.short_code,
-      notes: { orderId: order.id, shortCode: order.short_code },
+    // Serialize session creation per order: two devices tapping "pay" must not
+    // open two gateway orders for the same checkout.
+    return this.db.transaction().execute(async (tx) => {
+      await sql`select pg_advisory_xact_lock(hashtext(${`payment-session:${order.id}`}))`.execute(
+        tx,
+      );
+      const existing = await tx
+        .selectFrom('payments')
+        .selectAll()
+        .where('order_id', '=', order.id)
+        .where('status', '=', 'pending')
+        .executeTakeFirst();
+      if (existing) {
+        return {
+          provider: this.payments.name,
+          providerOrderId: existing.provider_order_id,
+          amountPaise: existing.amount_paise,
+          currency: 'INR' as const,
+          publicKey: this.payments.publicKey,
+        };
+      }
+
+      const session = await this.payments.createOrder({
+        amountPaise: order.total_paise,
+        receipt: order.short_code,
+        notes: { orderId: order.id, shortCode: order.short_code },
+      });
+      try {
+        await tx
+          .insertInto('payments')
+          .values({
+            order_id: order.id,
+            provider: this.payments.name,
+            provider_order_id: session.providerOrderId,
+            amount_paise: session.amountPaise,
+          })
+          .execute();
+      } catch (err) {
+        // Unique "one pending payment" backstop: another instance won the race.
+        if ((err as { code?: string }).code !== '23505') throw err;
+        const winner = await tx
+          .selectFrom('payments')
+          .selectAll()
+          .where('order_id', '=', order.id)
+          .where('status', '=', 'pending')
+          .executeTakeFirst();
+        if (!winner) throw err;
+        return {
+          provider: this.payments.name,
+          providerOrderId: winner.provider_order_id,
+          amountPaise: winner.amount_paise,
+          currency: 'INR' as const,
+          publicKey: this.payments.publicKey,
+        };
+      }
+      return { provider: this.payments.name, ...session };
     });
-    await this.db
-      .insertInto('payments')
-      .values({
-        order_id: order.id,
-        provider: this.payments.name,
-        provider_order_id: session.providerOrderId,
-        amount_paise: session.amountPaise,
-      })
-      .execute();
-    return { provider: this.payments.name, ...session };
   }
 }

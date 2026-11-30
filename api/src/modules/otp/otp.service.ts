@@ -1,6 +1,7 @@
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import type { App } from 'firebase-admin/app';
-import { getAuth } from 'firebase-admin/auth';
+import { getAppCheck } from 'firebase-admin/app-check';
+import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
 import { sql } from 'kysely';
 import { randomBytes } from 'node:crypto';
 import { AppError } from '../../common/errors/app-error';
@@ -91,11 +92,10 @@ export class OtpService {
     const hour = Math.floor(Date.now() / 3_600_000);
     const day = Math.floor(Date.now() / 86_400_000);
     const tenMin = Math.floor(Date.now() / 600_000);
-    const [phone10, phoneDay, ipHour, global] = await Promise.all([
+    const [phone10, phoneDay, ipHour] = await Promise.all([
       this.kv.incr(`otp:p10:${parsed.phone}:${tenMin}`, 600),
       this.kv.incr(`otp:pday:${parsed.phone}:${day}`, 86_400),
       this.kv.incr(`otp:ip:${input.ip}:${hour}`, 3600),
-      this.kv.incr(`otp:global:${hour}`, 3600),
     ]);
     if (
       phone10 > LIMITS.perPhone10Min ||
@@ -104,22 +104,8 @@ export class OtpService {
     ) {
       throw AppError.tooManyRequests('Too many attempts. Please wait a few minutes and try again.');
     }
-    if (global > cfg.hourlyBudget) {
-      // circuit breaker: an attack in progress must not burn the SMS budget
-      if (global === cfg.hourlyBudget + 1) {
-        this.logger.error(
-          `OTP hourly budget (${cfg.hourlyBudget}) exhausted — possible SMS pumping attack`,
-        );
-        void this.realtime
-          .publish({
-            topic: 'admin:security',
-            event: 'otp_budget_exhausted',
-            payload: { budget: cfg.hourlyBudget },
-          })
-          .catch(() => undefined);
-      }
-      throw AppError.tooManyRequests('Login is temporarily busy. Please try again shortly.');
-    }
+    // The hourly SMS budget is enforced at delivery time (deliverFromHook), so
+    // rejected ticket requests cannot exhaust it and block real users.
 
     await this.kv.set(ticketKey(parsed.phone), { via: human.via }, { ttlSeconds: TICKET_TTL_S });
     return { phone: `+${parsed.phone}`, expiresInSeconds: TICKET_TTL_S };
@@ -129,7 +115,7 @@ export class OtpService {
    * Verifies a Firebase Phone Auth ID token and exchanges it for a genuine Supabase Auth session
    * so Postgres `auth.users`, `profiles`, RLS, Realtime, and Storage keep working seamlessly.
    */
-  async exchangeFirebasePhone(input: { idToken: string; ip: string }) {
+  async exchangeFirebasePhone(input: { idToken: string; appCheckToken?: string; ip: string }) {
     if (!this.firebase) {
       throw new AppError(
         HttpStatus.SERVICE_UNAVAILABLE,
@@ -145,12 +131,31 @@ export class OtpService {
       );
     }
 
-    let decoded: { phone_number?: string };
+    // The mobile login path sends the SMS via Firebase, so this is the only
+    // place the signed-in app itself can be attested.
+    if (this.env.OTP_HUMAN_CHECK === 'required') {
+      if (!input.appCheckToken) {
+        throw AppError.forbidden('App verification failed. Please update the app and try again.');
+      }
+      try {
+        await getAppCheck(this.firebase).verifyToken(input.appCheckToken);
+      } catch (err) {
+        this.logger.warn(
+          `app check token rejected (${(err as Error).message}) from ${input.ip}`,
+        );
+        throw AppError.forbidden('App verification failed. Please update the app and try again.');
+      }
+    }
+
+    let decoded: DecodedIdToken;
     try {
       decoded = await getAuth(this.firebase).verifyIdToken(input.idToken, true);
     } catch (err) {
-      this.logger.warn(`firebase phone token rejected (${(err as Error).message}) from ${input.ip}`);
+      this.logger.warn(`firebase phone token rejected: ${(err as Error).message}`);
       throw AppError.unauthorized('Invalid or expired verification code');
+    }
+    if (decoded.firebase?.sign_in_provider !== 'phone') {
+      throw AppError.unauthorized('Verification code was not issued for a phone number');
     }
     if (!decoded.phone_number) {
       throw AppError.badRequest(
@@ -251,12 +256,36 @@ export class OtpService {
   /** Supabase Send-SMS hook: deliver only if a ticket was issued for this number (single use). */
   async deliverFromHook(phone: string, otp: string): Promise<{ sent: boolean; reason?: string }> {
     const digits = phone.replace(/\D/g, '');
-    const ticket = await this.kv.get(ticketKey(digits));
+    // Atomic GETDEL: two concurrent/retried hook calls cannot both send.
+    const ticket = await this.kv.getdel<{ via: string }>(ticketKey(digits));
     if (!ticket) {
       await this.log(digits, 'blocked_no_ticket');
       return { sent: false, reason: 'OTP request was not verified' };
     }
-    await this.kv.del(ticketKey(digits));
+
+    const cfg = await this.config.get<OtpConfig>('otp', {
+      allowedCountryCodes: ['91'],
+      hourlyBudget: 5000,
+    });
+    const hour = Math.floor(Date.now() / 3_600_000);
+    const sends = await this.kv.incr(`otp:sms:${hour}`, 3600).catch(() => 0);
+    if (sends > cfg.hourlyBudget) {
+      if (sends === cfg.hourlyBudget + 1) {
+        this.logger.error(
+          `OTP hourly budget (${cfg.hourlyBudget}) exhausted — possible SMS pumping attack`,
+        );
+        void this.realtime
+          .publish({
+            topic: 'admin:security',
+            event: 'otp_budget_exhausted',
+            payload: { budget: cfg.hourlyBudget },
+          })
+          .catch(() => undefined);
+      }
+      await this.log(digits, 'failed', 'hourly SMS budget exhausted');
+      return { sent: false, reason: 'Login is temporarily busy. Please try again shortly.' };
+    }
+
     try {
       await this.sms.sendOtp(digits, otp);
       await this.log(digits, 'sent');

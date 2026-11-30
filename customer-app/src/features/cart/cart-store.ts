@@ -84,7 +84,36 @@ export const useCart = create<CartState>()(
       setPendingOrder: (pendingOrder) => set({ pendingOrder }),
       clear: () => set({ ...empty }),
     }),
-    { name: 'bocardo-cart', storage: createJSONStorage(() => jsonStorage) },
+    {
+      name: 'bocardo-cart',
+      storage: createJSONStorage(() => jsonStorage),
+      version: 1,
+      // Old builds persisted lines without addonNames; a partial line must not
+      // crash checkout after an app update.
+      merge: (persisted, current) => {
+        const p = (persisted ?? {}) as Partial<CartState>;
+        const lines = Array.isArray(p.lines)
+          ? p.lines.filter(
+              (l) =>
+                l &&
+                typeof l.key === 'string' &&
+                typeof l.menuItemId === 'string' &&
+                typeof l.name === 'string' &&
+                typeof l.unitPricePaise === 'number' &&
+                typeof l.quantity === 'number' &&
+                Array.isArray(l.addonIds) &&
+                Array.isArray(l.addonNames),
+            )
+          : [];
+        const pending =
+          p.pendingOrder &&
+          typeof p.pendingOrder.orderId === 'string' &&
+          typeof p.pendingOrder.paymentSession?.providerOrderId === 'string'
+            ? p.pendingOrder
+            : null;
+        return { ...current, ...p, lines, pendingOrder: pending };
+      },
+    },
   ),
 );
 

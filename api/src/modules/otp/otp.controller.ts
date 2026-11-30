@@ -70,9 +70,22 @@ export class OtpController {
   @Post('auth/firebase-phone')
   @HttpCode(200)
   @RateLimit(20, 3600)
+  @ApiHeader({
+    name: 'X-Firebase-AppCheck',
+    required: false,
+    description: 'Limited-use Firebase App Check token (required when OTP_HUMAN_CHECK=required)',
+  })
   @ZodResponse({ type: AuthSessionDto, status: 200 })
-  firebasePhone(@Body() body: FirebasePhoneAuthDto, @Req() request: AppRequest) {
-    return this.otp.exchangeFirebasePhone({ idToken: body.idToken, ip: request.ip });
+  firebasePhone(
+    @Body() body: FirebasePhoneAuthDto,
+    @Req() request: AppRequest,
+    @Headers('x-firebase-appcheck') appCheckToken?: string,
+  ) {
+    return this.otp.exchangeFirebasePhone({
+      idToken: body.idToken,
+      appCheckToken,
+      ip: request.ip,
+    });
   }
 
   /** Supabase Auth "Send SMS" hook (Standard Webhooks signed). */

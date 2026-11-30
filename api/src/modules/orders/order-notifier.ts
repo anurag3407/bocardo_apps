@@ -1,4 +1,4 @@
-import { Inject, Injectable, OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { iso } from '../../common/http/schemas';
 import { ENV, type Env } from '../../config/env';
 import { DB, type Db } from '../../infra/database/database';
@@ -17,6 +17,8 @@ const rupees = (paise: number) => `₹${(paise / 100).toFixed(0)}`;
  */
 @Injectable()
 export class OrderNotifier implements OnModuleInit {
+  private readonly logger = new Logger(OrderNotifier.name);
+
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(ENV) private readonly env: Env,
@@ -64,7 +66,8 @@ export class OrderNotifier implements OnModuleInit {
 
   private async onStatus(orderId: string, to: OrderStatus, actorType: string) {
     const order = await this.load(orderId);
-    await this.broadcast(order);
+    try {
+      await this.broadcast(order);
 
     const data = { orderId, status: to, type: 'order_status' };
     const toCustomer = (m: Omit<PushMessage, 'data'>) =>
@@ -157,12 +160,18 @@ export class OrderNotifier implements OnModuleInit {
           body: 'We could not reach you. Contact support if this is a mistake.',
         });
         break;
+      }
+    } catch (err) {
+      // Push/realtime are best-effort; they must never block refunds, ledger
+      // settlement or rider release that share the same outbox row.
+      this.logger.warn(`order ${orderId} notification failed: ${(err as Error).message}`);
     }
   }
 
   private async onDispatch(orderId: string, to: DispatchStatus) {
     const order = await this.load(orderId);
-    await this.broadcast(order);
+    try {
+      await this.broadcast(order);
     const data = { orderId, dispatchStatus: to, type: 'dispatch_status' };
 
     if (to === 'ASSIGNED' && order.rider_id) {
@@ -197,6 +206,9 @@ export class OrderNotifier implements OnModuleInit {
           payload: { orderId, shortCode: order.short_code },
         }),
       ]);
+    }
+    } catch (err) {
+      this.logger.warn(`order ${orderId} dispatch notification failed: ${(err as Error).message}`);
     }
   }
 }

@@ -426,6 +426,8 @@ export interface RefundsTable {
   reason: string;
   attempts: Generated<number>;
   last_error: string | null;
+  /** Set by the worker that is currently calling the provider. */
+  processing_started_at: NullableTimestamp;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
 }
@@ -435,6 +437,10 @@ export interface WebhookEventsTable {
   provider: string;
   event_type: string;
   received_at: Generated<Date>;
+  /** Set only after the event's side effects committed successfully. */
+  processed_at: NullableTimestamp;
+  attempts: Generated<number>;
+  last_error: string | null;
 }
 
 export interface RiderOffersTable {
@@ -526,6 +532,8 @@ export interface OutboxTable {
   attempts: Generated<number>;
   last_error: string | null;
   processed_at: NullableTimestamp;
+  /** Terminal failure; kept for inspection instead of pretending success. */
+  failed_at: NullableTimestamp;
   created_at: Generated<Date>;
 }
 

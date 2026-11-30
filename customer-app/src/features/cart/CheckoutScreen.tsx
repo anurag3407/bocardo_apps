@@ -5,7 +5,7 @@ import { ActivityIndicator, Alert, Modal, Pressable, StyleSheet, View } from 're
 import { errorMessage, isApiError } from '@/core/api/api-error';
 import { useAddressesList } from '@/core/api/generated/addresses/addresses';
 import type { PriceBreakdown } from '@/core/api/generated/model';
-import { getOrdersDetailQueryKey, ordersPlace } from '@/core/api/generated/orders/orders';
+import { getOrdersDetailQueryKey, ordersDetail, ordersPaymentSession, ordersPlace } from '@/core/api/generated/orders/orders';
 import { useUsersMe } from '@/core/api/generated/users/users';
 import { CheckoutCancelled, openCheckout } from '@/core/payments/checkout';
 import { queryClient } from '@/core/query/query-client';
@@ -44,11 +44,20 @@ export function CheckoutScreen() {
 
   const allAddresses = addresses.data ?? [];
   const savedServiceable = allAddresses.filter((a) => a.serviceable);
+  // Honour the chosen address even when it is not serviceable: silently
+  // switching to another one delivers to the wrong door.
+  const requestedAddress = allAddresses.find((a) => a.id === deliveryAddressId) ?? null;
   const selectedAddress =
-    savedServiceable.find((a) => a.id === deliveryAddressId) ??
+    requestedAddress ??
     savedServiceable.find((a) => a.isDefault) ??
     savedServiceable[0] ??
     null;
+  const addressNotice =
+    requestedAddress && !requestedAddress.serviceable
+      ? 'This address is outside the delivery area.'
+      : deliveryAddressId === null && selectedAddress
+        ? 'Using your saved address — tap Change to choose another.'
+        : null;
   const addressId = selectedAddress?.id ?? null;
 
   const quote = useQuote(addressId);
@@ -100,7 +109,12 @@ export function CheckoutScreen() {
     );
   }
 
-  const issues = isApiError(quote.error, 'CART_INVALID') ? ((quote.error.details as { issues: { menuItemId: string; message: string }[] }).issues ?? []) : [];
+  const cartIssues =
+    isApiError(quote.error, 'CART_INVALID')
+      ? ((quote.error.details as { issues?: { menuItemId: string; message: string }[] } | undefined)
+          ?.issues ?? [])
+      : [];
+  const issues = Array.isArray(cartIssues) ? cartIssues : [];
   const totalSavingsPaise = quote.data ? quote.data.pricing.discountPaise + quote.data.pricing.deliveryFeeWaivedPaise : 0;
 
   const completeOnlinePayment = async (orderId: string, shortCode: string, session: Parameters<typeof openCheckout>[0]) => {
@@ -135,16 +149,32 @@ export function CheckoutScreen() {
     setPlacing(true);
     try {
       const existing = cart.pendingOrder;
-      const canReusePending =
+      const canResumePending =
         method === 'online' &&
         existing &&
-        existing.quoteId === q.quoteId &&
         existing.customerNote === trimmedNote &&
         Date.now() - existing.createdAt < PENDING_SESSION_MAX_AGE_MS;
 
-      if (canReusePending) {
-        await completeOnlinePayment(existing.orderId, existing.shortCode, existing.paymentSession);
-        return;
+      if (canResumePending) {
+        try {
+          // Resume by order, not by quote: relaunching the app mints a fresh
+          // quote id, but the PAYMENT_PENDING order and its session still exist.
+          const pendingOrder = await ordersDetail(existing.orderId);
+          if (['PLACED', 'ACCEPTED', 'READY', 'PICKED_UP', 'DELIVERED'].includes(pendingOrder.status)) {
+            finishOrder(existing.orderId, existing.shortCode);
+            return;
+          }
+          if (pendingOrder.status === 'PAYMENT_PENDING') {
+            const session = await ordersPaymentSession(existing.orderId);
+            await completeOnlinePayment(existing.orderId, existing.shortCode, session);
+            return;
+          }
+          // Failed/cancelled: drop it and place a fresh order below.
+          cart.setPendingOrder(null);
+        } catch {
+          // Order gone or not payable: continue with a normal placement.
+          cart.setPendingOrder(null);
+        }
       }
 
       const sig = `${q.quoteId}|${method}|${trimmedNote}|${existing?.orderId ?? ''}`;
@@ -269,6 +299,9 @@ export function CheckoutScreen() {
               <Text variant="caption" muted numberOfLines={1}>
                 {[selectedAddress.line1, selectedAddress.line2, selectedAddress.landmark].filter(Boolean).join(', ')}
               </Text>
+              {addressNotice ? (
+                <Text variant="caption" color={t.dangerText}>{addressNotice}</Text>
+              ) : null}
             </View>
           ) : (
             <View style={{ flex: 1, gap: 2 }}>

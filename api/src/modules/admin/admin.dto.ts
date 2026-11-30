@@ -245,7 +245,10 @@ export class AdminRidersQueryDto extends createZodDto(
   z.object({
     ...CursorFields,
     kycStatus: z.enum(['pending', 'approved', 'rejected', 'suspended']).optional(),
-    online: z.coerce.boolean().optional(),
+    online: z
+      .union([z.boolean(), z.string()])
+      .transform((v) => (typeof v === 'boolean' ? v : ['true', '1', 'yes', 'on'].includes(v.toLowerCase())))
+      .optional(),
     q: z.string().trim().max(40).optional(),
   }),
 ) {}
@@ -406,7 +409,7 @@ export class ZoneDto extends createZodDto(ZoneSchema.clone()) {}
 export class ZoneListDto extends createZodDto(z.array(ZoneSchema)) {}
 
 // ── Commerce ───────────────────────────────────────────────────────────────
-const CouponFields = z.object({
+const CouponFieldsBase = z.object({
   code: z
     .string()
     .trim()
@@ -426,8 +429,32 @@ const CouponFields = z.object({
   restaurantId: z.uuid().nullish(),
   isActive: z.boolean().default(true),
 });
+
+const validateCoupon = (
+  c: { discountType?: 'percent' | 'flat'; discountValue?: number; validFrom?: string; validUntil?: string | null },
+  ctx: z.RefinementCtx,
+) => {
+  if (c.discountType === 'percent' && c.discountValue !== undefined && c.discountValue > 100) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['discountValue'],
+      message: 'a percentage discount cannot exceed 100',
+    });
+  }
+  if (c.validFrom && c.validUntil && new Date(c.validUntil) <= new Date(c.validFrom)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['validUntil'],
+      message: 'validUntil must be after validFrom',
+    });
+  }
+};
+
+export const CouponFields = CouponFieldsBase.superRefine(validateCoupon);
 export class CreateCouponDto extends createZodDto(CouponFields) {}
-export class UpdateCouponDto extends createZodDto(CouponFields.omit({ code: true }).partial()) {}
+export class UpdateCouponDto extends createZodDto(
+  CouponFieldsBase.omit({ code: true }).partial().superRefine(validateCoupon),
+) {}
 export const AdminCouponSchema = CouponSchema.extend({
   usedCount: z.number().int(),
   maxUses: z.number().int().nullable(),

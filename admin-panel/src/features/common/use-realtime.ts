@@ -21,8 +21,19 @@ export function useRealtime(topic: string | null, onMessage: (event: string, pay
         .on('broadcast', { event: '*' }, (m) => handler.current(m.event, (m.payload ?? {}) as Record<string, unknown>))
         .subscribe();
     });
+
+    // Realtime authorization uses the access token; without this the channel
+    // goes silent after the first hour (SOS and OTP-security alerts included).
+    const { data: authSub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (cancelled || !session) return;
+      if (event === 'TOKEN_REFRESHED' || event === 'SIGNED_IN') {
+        void supabase.realtime.setAuth(session.access_token);
+      }
+    });
+
     return () => {
       cancelled = true;
+      authSub.subscription.unsubscribe();
       if (channel) void supabase.removeChannel(channel);
     };
   }, [topic]);

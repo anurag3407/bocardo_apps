@@ -7,6 +7,7 @@ export type OutboxTopic =
   | 'order.dispatch_changed'
   | 'dispatch.start'
   | 'refund.process'
+  | 'payment.capture'
   | 'job.schedule'
   | 'push.user'
   | 'push.restaurant'
@@ -54,7 +55,7 @@ export class OutboxService {
       update outbox set locked_until = now() + make_interval(secs => ${LOCK_SECONDS}), attempts = attempts + 1
       where id in (
         select id from outbox
-        where processed_at is null and available_at <= now()
+        where processed_at is null and failed_at is null and available_at <= now()
           and (locked_until is null or locked_until < now())
         order by id
         limit ${BATCH_SIZE}
@@ -81,6 +82,19 @@ export class OutboxService {
         last_error: error.slice(0, 2000),
         locked_until: null,
         available_at: sql`now() + make_interval(secs => ${backoffSeconds})` as never,
+      })
+      .where('id', '=', id)
+      .execute();
+  }
+
+  /** Terminal failure: keep the row for inspection instead of pretending it succeeded. */
+  async markDeadLetter(id: number, error: string) {
+    await this.db
+      .updateTable('outbox')
+      .set({
+        last_error: error.slice(0, 2000),
+        locked_until: null,
+        failed_at: new Date(),
       })
       .where('id', '=', id)
       .execute();

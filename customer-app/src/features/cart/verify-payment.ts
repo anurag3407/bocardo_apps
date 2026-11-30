@@ -5,6 +5,9 @@ import type { CheckoutResult } from '@/core/payments/checkout';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+const PAID_STATUSES = ['PLACED', 'ACCEPTED', 'READY', 'PICKED_UP', 'DELIVERED'] as const;
+const DEAD_STATUSES = ['CANCELLED', 'PAYMENT_FAILED', 'REJECTED', 'UNDELIVERED'] as const;
+
 /**
  * Verifies a completed Razorpay checkout with the API, retrying transient network/5xx
  * errors and falling back to order status (in case the webhook already captured it).
@@ -24,9 +27,15 @@ export async function verifyPaymentWithRetry(
       if (isApiError(e, 'PAYMENT_SIGNATURE_INVALID') || isApiError(e, 'NOT_FOUND')) throw e;
       try {
         const order = await ordersDetail(orderId);
-        if (order.status !== 'PAYMENT_PENDING') return 'verified';
-      } catch {
-        // ignore fallback lookup error and retry verify
+        if ((PAID_STATUSES as readonly string[]).includes(order.status)) return 'verified';
+        if ((DEAD_STATUSES as readonly string[]).includes(order.status)) {
+          throw new Error(
+            'This payment was received after the order closed. Any amount debited will be refunded automatically.',
+          );
+        }
+        // PAYMENT_PENDING: the webhook may still be in flight.
+      } catch (fallbackErr) {
+        if (!isApiError(fallbackErr)) throw fallbackErr;
       }
       if (i < attempts - 1) await sleep(600 * (i + 1));
     }

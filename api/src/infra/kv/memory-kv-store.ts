@@ -47,6 +47,12 @@ export class MemoryKvStore implements KvStore {
     }
   }
 
+  async getdel<T>(key: string) {
+    const entry = this.live(key);
+    this.data.delete(key);
+    return entry ? (structuredClone(entry.value) as T) : null;
+  }
+
   async incr(key: string, ttlSeconds?: number) {
     const entry = this.live(key);
     const next = Number(entry?.value ?? 0) + 1;

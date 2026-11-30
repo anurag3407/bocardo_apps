@@ -24,6 +24,10 @@ export class UpstashKvStore implements KvStore {
     if (keys.length) await this.redis.del(...keys);
   }
 
+  getdel<T>(key: string): Promise<T | null> {
+    return this.redis.getdel<T>(key);
+  }
+
   async incr(key: string, ttlSeconds?: number) {
     if (!ttlSeconds) return this.redis.incr(key);
     const [count] = await this.redis

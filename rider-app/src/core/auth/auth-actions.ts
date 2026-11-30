@@ -1,6 +1,8 @@
 import { getAuth, signInWithPhoneNumber, signOut as firebaseSignOut } from '@react-native-firebase/auth';
 import { httpClient } from '../api/http-client';
+import { limitedUseAppCheckToken } from '../security/app-check';
 import { unregisterPush } from '../notifications/push';
+import { clearLocationQueue } from '../location/background-tracking';
 import { supabase } from './supabase';
 
 type ConfirmationResult = Awaited<ReturnType<typeof signInWithPhoneNumber>>;
@@ -76,11 +78,13 @@ async function confirmPhoneUser(phone: string, token: string) {
 export async function verifyOtp(phone: string, token: string) {
   const user = await confirmPhoneUser(phone, token);
   const idToken = await user.getIdToken(true);
+  const appCheckToken = await limitedUseAppCheckToken();
   const session = await httpClient<{ accessToken: string; refreshToken: string }>(
     '/auth/firebase-phone',
     {
       method: 'POST',
       body: JSON.stringify({ idToken }),
+      ...(appCheckToken ? { headers: { 'X-Firebase-AppCheck': appCheckToken } } : {}),
     },
   );
   const { error } = await supabase.auth.setSession({
@@ -100,6 +104,7 @@ export async function refreshClaims() {
 
 export async function signOut() {
   pendingConfirmation = null;
+  await clearLocationQueue().catch(() => undefined);
   await unregisterPush();
   await Promise.allSettled([supabase.auth.signOut(), firebaseSignOut(getAuth())]);
 }

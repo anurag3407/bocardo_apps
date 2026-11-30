@@ -17,12 +17,14 @@ import { RiderPool } from './rider-pool.service';
 
 const DISPATCHABLE = ['ACCEPTED', 'READY'] as const;
 /** Wide enough that busy or stale riders nearby cannot crowd out the idle ones. */
-const GEO_SEARCH_LIMIT = 200;
+const GEO_SEARCH_LIMIT = 500;
 /** Riders whose live position we load (two Redis reads each). */
 const LOCATED_POOL = 15;
 /** Riders priced with a paid road ETA. */
 const ROAD_ETA_CANDIDATES = 5;
 const MOVING_SPEED_MPS = 2;
+/** A pickup leg beyond this is stale cross-city membership, not a real trip. */
+const MAX_PICKUP_DISTANCE_M = 20_000;
 
 const attemptsKey = (orderId: string) => `dispatch:attempts:${orderId}`;
 const startLockKey = (orderId: string) => `lock:dispatch:${orderId}`;
@@ -47,13 +49,20 @@ export class DispatchService {
   ) {}
 
   async start(orderId: string): Promise<void> {
-    // one dispatcher per order at a time, across all API instances
-    if (!(await this.kv.set(startLockKey(orderId), 1, { ttlSeconds: 15, onlyIfAbsent: true })))
-      return;
+    // One dispatcher per order at a time, across all API instances. A cache
+    // outage must not stop dispatch entirely; the offer transaction below
+    // re-checks under a Postgres advisory lock either way.
+    let acquired = true;
+    try {
+      acquired = await this.kv.set(startLockKey(orderId), 1, { ttlSeconds: 15, onlyIfAbsent: true });
+    } catch (err) {
+      this.logger.warn(`dispatch lock unavailable for ${orderId}: ${(err as Error).message}`);
+    }
+    if (!acquired) return;
     try {
       await this.dispatchOnce(orderId);
     } finally {
-      await this.kv.del(startLockKey(orderId));
+      await this.kv.del(startLockKey(orderId)).catch(() => undefined);
     }
   }
 
@@ -117,7 +126,9 @@ export class DispatchService {
     }
 
     const [best] = rankCandidates(candidates);
-    const payoutPaise = riderPayoutPaise(order.distance_m + best.distanceToRestaurantM, attempt);
+    // Never price a pickup leg from a stale cross-city position.
+    const pickupDistanceM = Math.min(best.distanceToRestaurantM, MAX_PICKUP_DISTANCE_M);
+    const payoutPaise = riderPayoutPaise(order.distance_m + pickupDistanceM, attempt);
     const expiresAt = new Date(Date.now() + cfg.offerTimeoutSeconds * 1000);
     const restaurant = await this.db
       .selectFrom('restaurants')
@@ -126,13 +137,32 @@ export class DispatchService {
       .executeTakeFirstOrThrow();
 
     await this.workflow.run(async (tx) => {
+      // The Redis start lock can expire while ETAs are computed; make offer
+      // creation itself single-flight per order.
+      await sql`select pg_advisory_xact_lock(hashtext(${`dispatch:${orderId}`}))`.execute(tx);
+      const live = await tx
+        .selectFrom('rider_offers')
+        .select('id')
+        .where('order_id', '=', orderId)
+        .where('status', '=', 'pending')
+        .where('expires_at', '>', new Date())
+        .executeTakeFirst();
+      if (live) return;
+      const fresh = await this.workflow.lock(tx, orderId);
+      if (
+        fresh.rider_id ||
+        !DISPATCHABLE.includes(fresh.status as never) ||
+        !['UNASSIGNED', 'SEARCHING', 'FAILED'].includes(fresh.dispatch_status)
+      )
+        return;
+
       const offer = await tx
         .insertInto('rider_offers')
         .values({
           order_id: orderId,
           rider_id: best.riderId,
           score: best.score,
-          distance_m: best.distanceToRestaurantM,
+          distance_m: pickupDistanceM,
           payout_paise: payoutPaise,
           expires_at: expiresAt,
         })
@@ -195,12 +225,17 @@ export class DispatchService {
       .where('rider_id', '=', riderId)
       .executeTakeFirst();
     if (!offer) throw AppError.notFound('Offer');
-    if (
-      !(await this.kv.set(assignLockKey(offer.order_id), riderId, {
+    let acquired = true;
+    try {
+      acquired = await this.kv.set(assignLockKey(offer.order_id), riderId, {
         ttlSeconds: 10,
         onlyIfAbsent: true,
-      }))
-    ) {
+      });
+    } catch (err) {
+      // DB row locks still prevent a double assignment.
+      this.logger.warn(`assign lock unavailable for ${offer.order_id}: ${(err as Error).message}`);
+    }
+    if (!acquired) {
       throw AppError.conflict('OFFER_TAKEN', 'This order is being assigned to someone else');
     }
     try {
@@ -239,6 +274,15 @@ export class DispatchService {
           throw AppError.conflict('RIDER_BUSY', 'Finish your current delivery first');
         if (!rider.is_online)
           throw AppError.conflict('RIDER_OFFLINE', 'Go online to accept orders');
+        // The offer filter used a possibly-stale cash figure; re-check under lock.
+        if (
+          locked.payment_method === 'cod' &&
+          rider.cash_in_hand_paise + locked.total_paise > rider.cash_limit_paise
+        )
+          throw AppError.unprocessable(
+            'COD_EXPOSURE_LIMIT',
+            'Deposit your COD cash before taking more cash orders',
+          );
 
         await tx
           .updateTable('rider_offers')
@@ -260,10 +304,26 @@ export class DispatchService {
         });
       });
       await this.pool.markBusy(riderId, order.city_id);
-      await this.kv.del(attemptsKey(order.id));
+      await this.kv.del(attemptsKey(order.id)).catch(() => undefined);
       return order;
+    } catch (err) {
+      // The transaction rolled back the offer status write; persist it outside
+      // so the rider does not keep staring at a dead offer.
+      if (err instanceof AppError && (err.code === 'OFFER_EXPIRED' || err.code === 'ORDER_UNAVAILABLE')) {
+        await this.db
+          .updateTable('rider_offers')
+          .set({
+            status: err.code === 'OFFER_EXPIRED' ? 'expired' : 'cancelled',
+            responded_at: new Date(),
+          })
+          .where('id', '=', offerId)
+          .where('status', '=', 'pending')
+          .execute()
+          .catch(() => undefined);
+      }
+      throw err;
     } finally {
-      await this.kv.del(assignLockKey(offer.order_id));
+      await this.kv.del(assignLockKey(offer.order_id)).catch(() => undefined);
     }
   }
 
@@ -399,12 +459,14 @@ export class DispatchService {
       // Redis outage: fall back to last persisted positions in Postgres
       this.logger.warn(`geo index unavailable, using database fallback: ${(err as Error).message}`);
       const rows = await this.db
-        .selectFrom('riders')
-        .select(['id', 'last_lat', 'last_lng'])
-        .where('city_id', '=', order.city_id)
-        .where('is_online', '=', true)
-        .where('current_order_id', 'is', null)
-        .where('last_seen_at', '>', new Date(Date.now() - LOCATION_FRESH_MS))
+        .selectFrom('riders as r')
+        .innerJoin('profiles as p', 'p.id', 'r.id')
+        .select(['r.id', 'r.last_lat', 'r.last_lng'])
+        .where('r.city_id', '=', order.city_id)
+        .where('r.is_online', '=', true)
+        .where('r.current_order_id', 'is', null)
+        .where('p.is_blocked', '=', false)
+        .where('r.last_seen_at', '>', new Date(Date.now() - LOCATION_FRESH_MS))
         .execute();
       ids = rows
         .flatMap((r) =>
@@ -424,21 +486,24 @@ export class DispatchService {
     if (!ids.length) return [];
 
     let q = this.db
-      .selectFrom('riders')
+      .selectFrom('riders as r')
+      .innerJoin('profiles as p', 'p.id', 'r.id')
       .select([
-        'id',
-        'rating_avg',
-        'rating_count',
-        'offers_received',
-        'offers_accepted',
-        'last_lat',
-        'last_lng',
-        'last_seen_at',
+        'r.id',
+        'r.rating_avg',
+        'r.rating_count',
+        'r.offers_received',
+        'r.offers_accepted',
+        'r.last_lat',
+        'r.last_lng',
+        'r.last_seen_at',
       ])
-      .where('id', 'in', ids)
-      .where('is_online', '=', true)
-      .where('kyc_status', '=', 'approved')
-      .where('current_order_id', 'is', null);
+      .where('r.id', 'in', ids)
+      .where('r.city_id', '=', order.city_id)
+      .where('r.is_online', '=', true)
+      .where('r.kyc_status', '=', 'approved')
+      .where('r.current_order_id', 'is', null)
+      .where('p.is_blocked', '=', false);
     // riders already holding too much cash cannot take more COD orders
     if (order.payment_method === 'cod')
       q = q.where(sql<boolean>`cash_in_hand_paise + ${order.total_paise} <= cash_limit_paise`);
@@ -463,8 +528,10 @@ export class DispatchService {
                   at: r.last_seen_at.toISOString(),
                 }
               : null);
-          if (!position || Date.now() - new Date(position.at).getTime() > LOCATION_FRESH_MS)
-            return null;
+          if (!position) return null;
+          const ageMs = Date.now() - new Date(position.at).getTime();
+          // NaN age means a corrupt/legacy record; treat it as stale.
+          if (!Number.isFinite(ageMs) || ageMs > LOCATION_FRESH_MS) return null;
           return {
             rider: r,
             position,
@@ -501,10 +568,15 @@ export class DispatchService {
       finalists.map((l) => ({
         lat: l.position.lat,
         lng: l.position.lng,
-        heading: (l.position.speedMps ?? 0) >= MOVING_SPEED_MPS ? l.position.heading : null,
+        heading:
+          (l.position.speedMps ?? 0) >= MOVING_SPEED_MPS && Number.isFinite(l.position.heading)
+            ? ((Math.round(l.position.heading!) % 360) + 360) % 360
+            : null,
       })),
       pickup,
     );
-    return finalists.map((l, i) => toCandidate(l, etas[i]));
+    return finalists
+      .map((l, i) => toCandidate(l, etas[i] ?? estimate(l.position, pickup)))
+      .filter((c) => c.distanceToRestaurantM <= MAX_PICKUP_DISTANCE_M);
   }
 }

@@ -34,26 +34,50 @@ const toPoint = (l: Location.LocationObject): Point => ({
 });
 
 let flushing = false;
+const buffer: Point[] = [];
+let hydrated = false;
+
+async function hydrate() {
+  if (hydrated) return;
+  hydrated = true;
+  try {
+    const queued: Point[] = JSON.parse((await kv.getItem(QUEUE_KEY)) ?? '[]');
+    if (queued.length) buffer.unshift(...queued.slice(-MAX_QUEUE));
+  } catch {
+    // corrupted queue: start clean
+  }
+}
 
 /** Sends queued + new points; keeps them if the network is down. */
 export async function uploadPoints(points: Point[]) {
-  const queued: Point[] = JSON.parse((await kv.getItem(QUEUE_KEY)) ?? '[]');
-  const all = [...queued, ...points].slice(-MAX_QUEUE);
-  if (flushing) {
-    await kv.setItem(QUEUE_KEY, JSON.stringify(all));
-    return;
-  }
+  await hydrate();
+  buffer.push(...points);
+  if (buffer.length > MAX_QUEUE) buffer.splice(0, buffer.length - MAX_QUEUE);
+  if (flushing) return;
   flushing = true;
   try {
-    for (let i = 0; i < all.length; i += 100) {
-      await httpClient('/rider/location', { method: 'POST', body: JSON.stringify({ points: all.slice(i, i + 100) }) });
+    while (buffer.length) {
+      const batch = buffer.slice(0, 100);
+      await httpClient('/rider/location', {
+        method: 'POST',
+        body: JSON.stringify({ points: batch }),
+      });
+      // Only remove what was actually accepted; points queued during the await
+      // stay in the buffer for the next iteration.
+      buffer.splice(0, batch.length);
     }
     await kv.removeItem(QUEUE_KEY);
   } catch {
-    await kv.setItem(QUEUE_KEY, JSON.stringify(all));
+    await kv.setItem(QUEUE_KEY, JSON.stringify(buffer.slice(-MAX_QUEUE)));
   } finally {
     flushing = false;
   }
+}
+
+/** Drop unsent points when a different rider signs in on this device. */
+export async function clearLocationQueue() {
+  buffer.splice(0, buffer.length);
+  await kv.removeItem(QUEUE_KEY);
 }
 
 // Must be defined at module scope and imported at app start (see app/_layout.tsx).

@@ -180,7 +180,7 @@ const ItemFields = z.object({
   name: z.string().trim().min(1).max(100),
   description: z.string().trim().max(500).nullish(),
   imageUrl: z.url().nullish(),
-  pricePaise: z.number().int().min(0).max(1_000_000),
+  pricePaise: z.number().int().min(100).max(1_000_000),
   isVeg: z.boolean(),
   isBestseller: z.boolean().default(false),
   maxPerOrder: z.number().int().min(1).max(100).default(10),
@@ -267,7 +267,12 @@ export class PartnerOrderListDto extends createZodDto(
 export class PartnerOrdersQueryDto extends createZodDto(
   z.object({
     scope: z.enum(['active', 'history']).default('active'),
-    cursor: z.string().optional(),
+    cursor: z
+      .string()
+      .optional()
+      .refine((v) => !v || !Number.isNaN(Date.parse(v)), {
+        message: 'cursor must be an ISO-8601 timestamp',
+      }),
     limit: z.coerce.number().int().min(1).max(50).default(30),
   }),
 ) {}

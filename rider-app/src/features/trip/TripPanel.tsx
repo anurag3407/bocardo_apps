@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import * as Crypto from 'expo-crypto';
 import { Image } from 'expo-image';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, Linking, StyleSheet, View } from 'react-native';
 import { errorMessage } from '@/core/api/api-error';
 import type { RiderOrder } from '@/core/api/generated/model';
@@ -17,7 +17,13 @@ import {
 import { useSession } from '@/core/auth/session-store';
 import { startCall } from '@/core/calls/start-call';
 import { currentPosition, navigationUrl } from '@/core/location/background-tracking';
-import { captureDoorstepPhoto, uploadDoorstepPhoto } from '@/core/proof/delivery-photo';
+import {
+  captureDoorstepPhoto,
+  clearDoorstepDraft,
+  loadDoorstepDraft,
+  saveDoorstepDraft,
+  uploadDoorstepPhoto,
+} from '@/core/proof/delivery-photo';
 import { DeliveryMap } from '@/core/maps/delivery-map';
 import { formatPaise } from '@/lib/format';
 import { Badge, Button, Card, Icon, IconBadge, IconButton, Input, radius, Row, spacing, Text, useTheme } from '@/ui';
@@ -57,21 +63,49 @@ export function TripPanel({ order: o }: { order: RiderOrder }) {
   };
 
   /** Doorstep photo: the rider's evidence against "food not delivered" claims. */
+  const uploadPhoto = async (uri: string, lat?: number, lng?: number) => {
+    if (!riderId) return;
+    setUploading(true);
+    try {
+      const path = await uploadDoorstepPhoto(riderId, o.id, uri);
+      setPhoto({ uri, path, lat, lng });
+      await clearDoorstepDraft(riderId, o.id);
+    } catch (e) {
+      Alert.alert('Photo not uploaded', `${errorMessage(e)}\n\nTap "Retry photo" — the photo is saved on this device.`);
+    } finally {
+      setUploading(false);
+    }
+  };
+
   const takePhoto = async () => {
     try {
       const uri = await captureDoorstepPhoto();
       if (!uri || !riderId) return;
       const pos = await currentPosition().catch(() => null);
-      setPhoto({ uri, path: null, ...(pos ?? {}) });
-      setUploading(true);
-      const path = await uploadDoorstepPhoto(riderId, o.id, uri);
-      setPhoto((p) => (p ? { ...p, path } : p));
+      const draft = { uri, ...(pos ?? {}) };
+      setPhoto({ ...draft, path: null });
+      // Persist before uploading: the camera app can terminate this process.
+      await saveDoorstepDraft(riderId, o.id, draft);
+      await uploadPhoto(uri, draft.lat, draft.lng);
     } catch (e) {
       Alert.alert('Photo not saved', errorMessage(e));
-    } finally {
-      setUploading(false);
     }
   };
+
+  // Recover a photo captured just before the OS killed the app.
+  useEffect(() => {
+    if (!riderId) return;
+    let cancelled = false;
+    void loadDoorstepDraft(riderId, o.id).then((draft) => {
+      if (cancelled || !draft) return;
+      setPhoto({ ...draft, path: null });
+      void uploadPhoto(draft.uri, draft.lat, draft.lng);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [riderId, o.id]);
 
   const proof = photo?.path ? { path: photo.path, lat: photo.lat, lng: photo.lng } : undefined;
   const photoMissing = o.proofPhotoRequired && !proof;
@@ -91,9 +125,17 @@ export function TripPanel({ order: o }: { order: RiderOrder }) {
         text: 'Send SOS',
         style: 'destructive',
         onPress: async () => {
-          const pos = await currentPosition().catch(() => ({ lat: 0, lng: 0 }));
-          await ridersSos({ ...pos, orderId: o.id }).catch(() => undefined);
-          Alert.alert('Help is on the way', 'Our safety team has been notified.');
+          try {
+            const pos = await currentPosition();
+            await ridersSos({ ...pos, orderId: o.id });
+            Alert.alert('Help is on the way', 'Our safety team has been notified.');
+          } catch (err) {
+            // Never tell a rider help is coming when the alert failed.
+            Alert.alert(
+              'SOS could not be sent',
+              `${errorMessage(err)}\n\nIf you are in danger, call 112 now.`,
+            );
+          }
         },
       },
     ]);
@@ -203,7 +245,12 @@ export function TripPanel({ order: o }: { order: RiderOrder }) {
               icon="camera"
               kind="secondary"
               loading={uploading}
-              onPress={takePhoto}
+              onPress={() => {
+                // A captured-but-unsent photo retries the upload instead of
+                // opening the camera again and losing the evidence.
+                if (photo && !photo.path) void uploadPhoto(photo.uri, photo.lat, photo.lng);
+                else void takePhoto();
+              }}
               style={{ flex: 1 }}
             />
           </Row>

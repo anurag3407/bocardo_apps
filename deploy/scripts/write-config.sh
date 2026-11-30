@@ -40,6 +40,14 @@ apply_secret DEV_OTP_WEBHOOK_URL "${DEV_OTP_WEBHOOK_URL:-}"
 apply_secret FIREBASE_SERVICE_ACCOUNT_BASE64 "${FIREBASE_SERVICE_ACCOUNT_BASE64:-}"
 apply_secret SUPABASE_SERVICE_ROLE_KEY "${SUPABASE_SERVICE_ROLE_KEY:-}"
 
+# The release endpoint must not share APP_SECRET with delivery-OTP derivation.
+# Generate once per host when the operator has not supplied a dedicated secret;
+# publish-apk.sh reads the same value from this file.
+if ! grep -q '^DEPLOY_SECRET=' "$SHARED_DIR/api.env"; then
+  printf 'DEPLOY_SECRET=%s\n' "$(openssl rand -hex 32)" >>"$SHARED_DIR/api.env"
+  log "generated DEPLOY_SECRET in api.env (release publishing only)"
+fi
+
 public_url="$(sed -n 's/^API_PUBLIC_URL=//p' "$SHARED_DIR/api.env" | tail -1 | tr -d "\"'")"
 if [[ "$public_url" != "https://$API_DOMAIN" ]]; then
   warn "API_PUBLIC_URL is '$public_url' but API_DOMAIN is '$API_DOMAIN'; QStash callbacks go to API_PUBLIC_URL"

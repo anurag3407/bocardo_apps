@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import type { LatLng } from '../../common/utils/geo';
 import type { GeoProvider, RouteEstimate } from './geo-provider';
 import { estimate, HaversineGeoProvider } from './haversine-geo-provider';
+import { CircuitBreaker, MapsBudget } from './maps-guard';
 
 const BASE = 'https://api.mapbox.com';
 const MATRIX_MAX_COORDS = 25;
@@ -11,10 +12,20 @@ const TIMEOUT_MS = 2500;
 export class MapboxGeoProvider implements GeoProvider {
   private readonly logger = new Logger(MapboxGeoProvider.name);
   private readonly fallback = new HaversineGeoProvider();
+  private readonly breaker = new CircuitBreaker();
 
-  constructor(private readonly token: string) {}
+  constructor(
+    private readonly token: string,
+    private readonly budget?: MapsBudget,
+  ) {}
+
+  private async allowed(units = 1): Promise<boolean> {
+    if (this.breaker.open) return false;
+    return this.budget ? this.budget.tryConsume('mapbox', units) : true;
+  }
 
   async route(from: LatLng, to: LatLng): Promise<RouteEstimate> {
+    if (!(await this.allowed())) return this.fallback.route(from, to);
     try {
       const coords = `${from.lng},${from.lat};${to.lng},${to.lat}`;
       const data = await this.get<{ routes: { distance: number; duration: number }[] }>(
@@ -22,8 +33,10 @@ export class MapboxGeoProvider implements GeoProvider {
       );
       const best = data.routes[0];
       if (!best) return this.fallback.route(from, to);
+      this.breaker.success();
       return { distanceM: Math.round(best.distance), durationS: Math.round(best.duration) };
     } catch (err) {
+      this.breaker.failure();
       this.logger.warn(`directions fallback: ${(err as Error).message}`);
       return this.fallback.route(from, to);
     }
@@ -39,6 +52,8 @@ export class MapboxGeoProvider implements GeoProvider {
       const tail = await this.etaToDestination(origins.slice(MATRIX_MAX_COORDS - 1), destination);
       return [...head, ...tail];
     }
+    if (!(await this.allowed(origins.length)))
+      return this.fallback.etaToDestination(origins, destination);
     try {
       const coords = [...origins, destination].map((p) => `${p.lng},${p.lat}`).join(';');
       const sources = origins.map((_, i) => i).join(';');
@@ -55,6 +70,7 @@ export class MapboxGeoProvider implements GeoProvider {
         return { distanceM: Math.round(distanceM), durationS: Math.round(durationS) };
       });
     } catch (err) {
+      this.breaker.failure();
       this.logger.warn(`matrix fallback: ${(err as Error).message}`);
       return this.fallback.etaToDestination(origins, destination);
     }

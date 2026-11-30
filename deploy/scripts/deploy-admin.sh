@@ -62,18 +62,33 @@ else
 fi
 
 group "start bocardo-admin"
+# Keep the running image reference so a bad release can be rolled back.
+previous_ref="$(docker inspect -f '{{.Config.Image}}' bocardo-admin 2>/dev/null || true)"
 IMAGE_TAG="$TAG" docker compose -p bocardo-admin -f "$ADMIN_COMPOSE" up -d --no-build --force-recreate --remove-orphans
 endgroup
 
-deadline=$((SECONDS + 120))
-while :; do
-  state="$(docker inspect -f '{{.State.Status}} {{.State.Health.Status}}' bocardo-admin 2>/dev/null || echo 'missing none')"
-  read -r status health <<<"$state"
-  [[ "$health" == healthy ]] && break
-  [[ "$status" == running ]] || die "bocardo-admin failed during startup ($state)"
-  ((SECONDS < deadline)) || die "bocardo-admin not healthy after 120s ($state)"
-  sleep 2
-done
+wait_healthy() {
+  local deadline=$((SECONDS + 120)) state status health
+  while :; do
+    state="$(docker inspect -f '{{.State.Status}} {{.State.Health.Status}}' bocardo-admin 2>/dev/null || echo 'missing none')"
+    read -r status health <<<"$state"
+    [[ "$health" == healthy ]] && return 0
+    [[ "$status" == running ]] || return 1
+    ((SECONDS < deadline)) || return 1
+    sleep 2
+  done
+}
+
+if ! wait_healthy; then
+  if [[ -n "$previous_ref" && "$previous_ref" == *:* ]]; then
+    prev_tag="${previous_ref##*:}"
+    warn "bocardo-admin $TAG is unhealthy — rolling back to $prev_tag"
+    IMAGE_TAG="$prev_tag" docker compose -p bocardo-admin -f "$ADMIN_COMPOSE" up -d --no-build --force-recreate --remove-orphans || true
+    wait_healthy || warn "rollback container is also unhealthy; manual intervention needed"
+  else
+    die "bocardo-admin not healthy after 120s and no previous image is available to roll back to"
+  fi
+fi
 log "bocardo-admin healthy"
 
 if caddy_running; then
