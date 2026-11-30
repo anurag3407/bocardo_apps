@@ -13,6 +13,7 @@ echo
 echo "── containers"
 docker ps -a --filter "label=com.docker.compose.service=api" --filter "label=app.bocardo.color" \
   --format 'table {{.Names}}\t{{.Status}}\t{{.Label "app.bocardo.release"}}'
+docker ps -a --filter "name=^bocardo-admin$" --format 'table {{.Names}}\t{{.Status}}\t{{.Label "app.bocardo.release"}}' | tail -n +2
 docker ps -a --filter "name=^${CADDY_CONTAINER}$" --format 'table {{.Names}}\t{{.Status}}\t{{.Image}}' | tail -n +2
 echo
 

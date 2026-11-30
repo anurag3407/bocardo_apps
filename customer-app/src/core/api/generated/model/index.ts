@@ -34,6 +34,8 @@ export * from './customerOrderDto';
 export * from './customerOrderPaymentMethod';
 export * from './customerOrderPaymentStatus';
 export * from './customerOrderRestaurant';
+export * from './deletionRequestDto';
+export * from './deletionRequestDtoApp';
 export * from './deliveryAddress';
 export * from './dispatchStatus';
 export * from './menuCategory';

@@ -5,12 +5,14 @@ import { Image } from 'expo-image';
 import { Alert, StyleSheet, View } from 'react-native';
 import { errorMessage } from '@/core/api/api-error';
 import { getOrdersDetailQueryKey, ordersCancel, ordersPaymentSession, useOrdersDetail } from '@/core/api/generated/orders/orders';
-import { paymentsVerify } from '@/core/api/generated/payments/payments';
+import { useUsersMe } from '@/core/api/generated/users/users';
 import { DeliveryMap } from '@/core/maps/delivery-map';
 import type { MapMarker } from '@/core/maps/map-types';
 import { CheckoutCancelled, openCheckout } from '@/core/payments/checkout';
 import { startCall } from '@/core/calls/start-call';
 import { useRealtime } from '@/core/realtime/use-realtime';
+import { useCart } from '@/features/cart/cart-store';
+import { verifyPaymentWithRetry } from '@/features/cart/verify-payment';
 import * as Crypto from 'expo-crypto';
 import { formatPaise, formatTime, minutesUntil } from '@/lib/format';
 import { Badge, Button, Card, Divider, ErrorState, Icon, IconBadge, IconButton, ListItem, Loading, radius, RatingBadge, Row, Screen, spacing, Text, useTheme, VegMark, type IconName } from '@/ui';
@@ -23,13 +25,19 @@ export function OrderScreen() {
   const t = useTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
   const qc = useQueryClient();
+  const me = useUsersMe();
+  const cart = useCart();
   const [riderLive, setRiderLive] = useState<{ lat: number; lng: number } | null>(null);
   const [busy, setBusy] = useState(false);
 
   const order = useOrdersDetail(id, {
     query: {
-      // polling is the fallback when realtime drops; it stops once the order is finished
-      refetchInterval: (q) => (q.state.data && ACTIVE_STATUSES.includes(q.state.data.status) ? 15_000 : false),
+      // polling is the fallback when realtime drops; poll faster while awaiting webhook capture
+      refetchInterval: (q) => {
+        const status = q.state.data?.status;
+        if (!status || !ACTIVE_STATUSES.includes(status)) return false;
+        return status === 'PAYMENT_PENDING' ? 3_000 : 15_000;
+      },
     },
   });
 
@@ -58,8 +66,14 @@ export function OrderScreen() {
     setBusy(true);
     try {
       const session = await ordersPaymentSession(id);
-      const paid = await openCheckout(session, { description: `Order #${o.shortCode}` });
-      await paymentsVerify({ orderId: id, ...paid });
+      const paid = await openCheckout(session, {
+        name: me.data?.fullName,
+        phone: me.data?.phone,
+        description: `Order #${o.shortCode}`,
+      });
+      await verifyPaymentWithRetry(id, paid);
+      if (cart.pendingOrder?.orderId === id) cart.clear();
+      void qc.invalidateQueries({ queryKey: ['/orders'] });
       await refresh();
     } catch (e) {
       if (!(e instanceof CheckoutCancelled)) Alert.alert('Payment not completed', errorMessage(e));
@@ -107,7 +121,7 @@ export function OrderScreen() {
         ) : null}
       </View>
 
-      {active ? (
+      {active && o.status !== 'PAYMENT_PENDING' ? (
         <View style={styles.map}>
           <DeliveryMap markers={markers} fitToMarkers height={240} />
         </View>

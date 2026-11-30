@@ -105,21 +105,23 @@ export class CouponsService implements OnModuleInit {
       .execute();
   }
 
+  async releaseInTx(tx: Tx, orderId: string) {
+    const redemption = await tx
+      .deleteFrom('coupon_redemptions')
+      .where('order_id', '=', orderId)
+      .returning('coupon_id')
+      .executeTakeFirst();
+    if (redemption) {
+      await tx
+        .updateTable('coupons')
+        .set({ used_count: sql`greatest(used_count - 1, 0)` })
+        .where('id', '=', redemption.coupon_id)
+        .execute();
+    }
+  }
+
   async release(orderId: string) {
-    await this.db.transaction().execute(async (tx) => {
-      const redemption = await tx
-        .deleteFrom('coupon_redemptions')
-        .where('order_id', '=', orderId)
-        .returning('coupon_id')
-        .executeTakeFirst();
-      if (redemption) {
-        await tx
-          .updateTable('coupons')
-          .set({ used_count: sql`greatest(used_count - 1, 0)` })
-          .where('id', '=', redemption.coupon_id)
-          .execute();
-      }
-    });
+    await this.db.transaction().execute((tx) => this.releaseInTx(tx, orderId));
   }
 
   async listAvailable(restaurantId?: string) {

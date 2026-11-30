@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Eye, ShieldCheck } from 'lucide-react';
-import { Badge, Button, DataTable, ErrorNote, Input, PageHeader, Tabs } from '@/components/ui';
+import { Badge, Button, ConfirmModal, DataTable, ErrorNote, Input, Modal, PageHeader, PromptModal, Tabs } from '@/components/ui';
 import {
   adminAccountsSetRestaurantStatus,
   adminAccountsSetRestaurantTerms,
@@ -11,7 +11,7 @@ import {
 import type { AdminAccountsRestaurantsStatus, AdminRestaurant } from '@/core/api/generated/model';
 import { can } from '@/core/auth/claims';
 import { useAdmin } from '@/core/auth/use-admin';
-import { ask, useAction } from '@/features/common/use-action';
+import { useAction } from '@/features/common/use-action';
 import { statusTone } from '@/lib/format';
 import { RestaurantReviewModal } from './restaurant-review-modal';
 
@@ -27,12 +27,18 @@ export function RestaurantsView() {
   const { role } = useAdmin();
   const [status, setStatus] = useState<AdminAccountsRestaurantsStatus | 'all'>('pending');
   const [q, setQ] = useState('');
+  const [limit, setLimit] = useState(30);
   const [inspecting, setInspecting] = useState<AdminRestaurant | null>(null);
+  const [approveTarget, setApproveTarget] = useState<AdminRestaurant | null>(null);
+  const [rejectTarget, setRejectTarget] = useState<AdminRestaurant | null>(null);
+  const [termsTarget, setTermsTarget] = useState<AdminRestaurant | null>(null);
+  const [commissionPct, setCommissionPct] = useState('');
+  const [radiusKm, setRadiusKm] = useState('');
 
   const list = useAdminAccountsRestaurants({
     status: status === 'all' ? undefined : status,
-    q: q || undefined,
-    limit: 100,
+    q: q.trim() || undefined,
+    limit,
   });
 
   const setStatusAction = useAction(
@@ -41,6 +47,7 @@ export function RestaurantsView() {
         setInspecting((curr) => (curr?.id === a.id ? res : curr));
         return res;
       }),
+    { successMessage: 'Restaurant status updated' },
   );
 
   const setTerms = useAction(
@@ -49,32 +56,13 @@ export function RestaurantsView() {
         setInspecting((curr) => (curr?.id === a.id ? res : curr));
         return res;
       }),
+    { successMessage: 'Commercial terms updated' },
   );
 
-  const editTerms = (r: AdminRestaurant) => {
-    const commission = ask('Commission %', String(r.commissionBps / 100));
-    if (commission === null) return;
-    const radius = ask('Delivery radius (km)', String(r.deliveryRadiusM / 1000));
-    if (radius === null) return;
-    setTerms.mutate({
-      id: r.id,
-      commissionBps: Math.round(Number(commission) * 100),
-      deliveryRadiusM: Math.round(Number(radius) * 1000),
-    });
-  };
-
-  const handleApprove = (id: string) => {
-    if (confirm('Approve this restaurant and activate its outlet for customer orders?')) {
-      setStatusAction.mutate({ id, status: 'active' });
-    }
-  };
-
-  const handleReject = (id: string, reason: string) => {
-    setStatusAction.mutate({ id, status: 'rejected', reason });
-  };
-
-  const handleSuspend = (id: string, reason: string) => {
-    setStatusAction.mutate({ id, status: 'suspended', reason });
+  const openTermsEditor = (r: AdminRestaurant) => {
+    setTermsTarget(r);
+    setCommissionPct(String(r.commissionBps / 100));
+    setRadiusKm(String(r.deliveryRadiusM / 1000));
   };
 
   return (
@@ -85,16 +73,27 @@ export function RestaurantsView() {
           <Input
             placeholder="Search by restaurant name"
             value={q}
-            onChange={(e) => setQ(e.target.value)}
+            onChange={(e) => {
+              setQ(e.target.value);
+              setLimit(30);
+            }}
           />
         }
       />
-      <Tabs value={status} onChange={setStatus} tabs={TABS} />
+      <Tabs
+        value={status}
+        onChange={(s) => {
+          setStatus(s);
+          setLimit(30);
+        }}
+        tabs={TABS}
+      />
       <ErrorNote error={list.error} />
       <DataTable
         rows={list.data?.items}
         loading={list.isLoading}
         rowKey={(r) => r.id}
+        onLoadMore={list.data?.nextCursor && limit < 100 ? () => setLimit((l) => Math.min(100, l + 30)) : undefined}
         columns={[
           {
             header: 'Restaurant',
@@ -103,7 +102,7 @@ export function RestaurantsView() {
                 <div className="font-semibold text-text">{r.name}</div>
                 <div className="text-xs text-muted">{r.cuisines.join(', ')}</div>
                 {r.ownerName ? (
-                  <div className="text-xs text-muted/80 mt-0.5">
+                  <div className="mt-0.5 text-xs text-muted/80">
                     Owner: {r.ownerName} {r.phone ? `(${r.phone})` : ''}
                   </div>
                 ) : null}
@@ -112,20 +111,18 @@ export function RestaurantsView() {
           },
           {
             header: 'Address',
-            cell: (r) => <span className="text-xs text-muted max-w-[180px] block truncate">{r.addressLine}</span>,
+            cell: (r) => <span className="block max-w-[180px] truncate text-xs text-muted">{r.addressLine}</span>,
           },
           {
             header: 'Compliance (FSSAI/GST)',
             cell: (r) => (
-              <div className="text-xs space-y-0.5">
+              <div className="space-y-0.5 text-xs">
                 <div className="flex items-center gap-1 font-mono">
                   <ShieldCheck className="size-3 text-muted" />
                   <span>FSSAI: {r.fssaiLicense ?? '—'}</span>
                 </div>
-                {r.fssaiExpiryDate ? (
-                  <div className="text-[11px] text-muted">Exp: {r.fssaiExpiryDate}</div>
-                ) : null}
-                <div className="text-[11px] text-muted truncate max-w-[140px]">
+                {r.fssaiExpiryDate ? <div className="text-[11px] text-muted">Exp: {r.fssaiExpiryDate}</div> : null}
+                <div className="max-w-[140px] truncate text-[11px] text-muted">
                   PAN: {r.panNumber ?? '—'} · GST: {r.gstin ?? 'Exempt'}
                 </div>
               </div>
@@ -134,14 +131,12 @@ export function RestaurantsView() {
           {
             header: 'Settlement Account',
             cell: (r) => (
-              <div className="text-xs space-y-0.5">
-                <div className="font-medium text-text truncate max-w-[150px]">
-                  {r.bankBeneficiaryName ?? '—'}
-                </div>
-                <div className="text-[11px] text-muted font-mono">
+              <div className="space-y-0.5 text-xs">
+                <div className="max-w-[150px] truncate font-medium text-text">{r.bankBeneficiaryName ?? '—'}</div>
+                <div className="font-mono text-[11px] text-muted">
                   {r.bankName ?? 'Bank'} ({r.bankAccountNumber ? `••${r.bankAccountNumber.slice(-4)}` : '—'})
                 </div>
-                <div className="text-[11px] text-muted font-mono">IFSC: {r.bankIfsc ?? '—'}</div>
+                <div className="font-mono text-[11px] text-muted">IFSC: {r.bankIfsc ?? '—'}</div>
               </div>
             ),
           },
@@ -160,16 +155,11 @@ export function RestaurantsView() {
           {
             header: 'Status',
             cell: (r) => (
-              <div className="flex flex-col gap-1 items-start">
+              <div className="flex flex-col items-start gap-1">
                 <Badge tone={statusTone(r.status)}>{r.status}</Badge>
-                {r.status === 'active' ? (
-                  <span className="text-xs text-muted">{r.isOpen ? 'open' : 'closed'}</span>
-                ) : null}
+                {r.status === 'active' ? <span className="text-xs text-muted">{r.isOpen ? 'open' : 'closed'}</span> : null}
                 {r.rejectionReason && (r.status === 'rejected' || r.status === 'suspended') ? (
-                  <span
-                    className="text-[11px] text-danger truncate max-w-[140px] block"
-                    title={r.rejectionReason}
-                  >
+                  <span className="block max-w-[140px] truncate text-[11px] text-danger" title={r.rejectionReason}>
                     {r.rejectionReason}
                   </span>
                 ) : null}
@@ -180,43 +170,27 @@ export function RestaurantsView() {
             header: 'Actions',
             cell: (r) => (
               <div className="flex flex-wrap items-center gap-1">
-                <Button
-                  variant="secondary"
-                  onClick={() => setInspecting(r)}
-                  className="gap-1 text-xs h-7 px-2"
-                >
+                <Button variant="secondary" onClick={() => setInspecting(r)} className="h-7 gap-1 px-2 text-xs">
                   <Eye className="size-3" /> Review
                 </Button>
                 {can(role, 'ops') ? (
                   <>
                     {r.status !== 'active' ? (
-                      <Button
-                        onClick={() => handleApprove(r.id)}
-                        className="text-xs h-7 px-2"
-                      >
+                      <Button onClick={() => setApproveTarget(r)} className="h-7 px-2 text-xs">
                         Approve
                       </Button>
                     ) : null}
                     {r.status === 'pending' ? (
-                      <Button
-                        variant="ghost"
-                        onClick={() => {
-                          const reason = ask('Rejection / correction reason');
-                          if (reason) setStatusAction.mutate({ id: r.id, status: 'rejected', reason });
-                        }}
-                        className="text-xs h-7 px-2"
-                      >
+                      <Button variant="ghost" onClick={() => setRejectTarget(r)} className="h-7 px-2 text-xs">
                         Reject
                       </Button>
                     ) : null}
-                    <Button
-                      variant="ghost"
-                      onClick={() => editTerms(r)}
-                      className="text-xs h-7 px-2"
-                    >
-                      Terms
-                    </Button>
                   </>
+                ) : null}
+                {can(role, 'ops', 'finance') ? (
+                  <Button variant="ghost" onClick={() => openTermsEditor(r)} className="h-7 px-2 text-xs">
+                    Terms
+                  </Button>
                 ) : null}
               </div>
             ),
@@ -224,16 +198,111 @@ export function RestaurantsView() {
         ]}
       />
 
-      {/* Comprehensive Verification & KYC Review Modal */}
       <RestaurantReviewModal
         restaurant={inspecting}
         onClose={() => setInspecting(null)}
-        onApprove={handleApprove}
-        onReject={handleReject}
-        onSuspend={handleSuspend}
-        onEditTerms={editTerms}
+        onApprove={(id) => {
+          const r = list.data?.items.find((x) => x.id === id) ?? inspecting;
+          if (r) setApproveTarget(r);
+        }}
+        onReject={(id, reason) => setStatusAction.mutate({ id, status: 'rejected', reason })}
+        onSuspend={(id, reason) => setStatusAction.mutate({ id, status: 'suspended', reason })}
+        onEditTerms={openTermsEditor}
         loading={setStatusAction.isPending}
       />
+
+      <ConfirmModal
+        open={!!approveTarget}
+        onClose={() => setApproveTarget(null)}
+        title={`Approve ${approveTarget?.name ?? 'restaurant'}?`}
+        message="This marks KYC as verified and activates the outlet on Bocardo so they can go online and accept customer orders."
+        confirmLabel="Approve & Activate"
+        loading={setStatusAction.isPending}
+        onConfirm={() => {
+          if (!approveTarget) return;
+          setStatusAction.mutate(
+            { id: approveTarget.id, status: 'active' },
+            { onSuccess: () => setApproveTarget(null) },
+          );
+        }}
+      />
+
+      <PromptModal
+        open={!!rejectTarget}
+        onClose={() => setRejectTarget(null)}
+        title={`Reject ${rejectTarget?.name ?? 'restaurant'}`}
+        label="Rejection / correction reason (shown to partner)"
+        placeholder="e.g. FSSAI certificate is blurry"
+        minLength={3}
+        variant="danger"
+        confirmLabel="Reject"
+        loading={setStatusAction.isPending}
+        onSubmit={(reason) => {
+          if (!rejectTarget) return;
+          setStatusAction.mutate(
+            { id: rejectTarget.id, status: 'rejected', reason },
+            { onSuccess: () => setRejectTarget(null) },
+          );
+        }}
+      />
+
+      <Modal
+        open={!!termsTarget}
+        onClose={() => setTermsTarget(null)}
+        title={`Commercial terms · ${termsTarget?.name ?? ''}`}
+        size="sm"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setTermsTarget(null)} disabled={setTerms.isPending}>
+              Cancel
+            </Button>
+            <Button
+              loading={setTerms.isPending}
+              disabled={
+                commissionPct === '' ||
+                Number(commissionPct) < 0 ||
+                Number(commissionPct) > 50 ||
+                Number(radiusKm) < 0.5 ||
+                Number(radiusKm) > 20
+              }
+              onClick={() => {
+                if (!termsTarget) return;
+                setTerms.mutate(
+                  {
+                    id: termsTarget.id,
+                    commissionBps: Math.round(Number(commissionPct) * 100),
+                    deliveryRadiusM: Math.round(Number(radiusKm) * 1000),
+                  },
+                  { onSuccess: () => setTermsTarget(null) },
+                );
+              }}
+            >
+              Save terms
+            </Button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-3">
+          <Input
+            label="Platform commission (%) · 0–50%"
+            type="number"
+            step="0.5"
+            min="0"
+            max="50"
+            value={commissionPct}
+            onChange={(e) => setCommissionPct(e.target.value)}
+          />
+          <Input
+            label="Delivery radius (km) · 0.5–20 km"
+            type="number"
+            step="0.5"
+            min="0.5"
+            max="20"
+            value={radiusKm}
+            onChange={(e) => setRadiusKm(e.target.value)}
+          />
+        </div>
+      </Modal>
     </>
   );
 }

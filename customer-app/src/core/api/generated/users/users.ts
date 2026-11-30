@@ -26,6 +26,7 @@ import type {
 
 import type {
   AppConfigDto,
+  DeletionRequestDto,
   Profile,
   RegisterDeviceDto,
   UpdateProfileDto
@@ -538,3 +539,84 @@ export function useUsersAppConfig<TData = Awaited<ReturnType<typeof usersAppConf
 
 
 
+export const getUsersDeletionRequestUrl = () => {
+
+
+
+
+  return `/public/deletion-request`
+}
+
+export const usersDeletionRequest = async (deletionRequestDto: DeletionRequestDto, options?: Parameters<typeof httpClient>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return httpClient<void>(getUsersDeletionRequestUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(deletionRequestDto)
+  }
+);}
+
+
+
+
+
+export const getUsersDeletionRequestMutationKey = () => ['usersDeletionRequest'] as const;
+
+export const getUsersDeletionRequestMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof usersDeletionRequest>>, TError,UsersDeletionRequestMutationVariables, TContext>, request?: SecondParameter<typeof httpClient>}
+): UseMutationOptions<Awaited<ReturnType<typeof usersDeletionRequest>>, TError,UsersDeletionRequestMutationVariables, TContext> => {
+
+const mutationKey = getUsersDeletionRequestMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof usersDeletionRequest>>, UsersDeletionRequestMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  usersDeletionRequest(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UsersDeletionRequestMutationResult = NonNullable<Awaited<ReturnType<typeof usersDeletionRequest>>>
+    export type UsersDeletionRequestMutationBody = BodyType<DeletionRequestDto>
+    export type UsersDeletionRequestMutationError = ErrorType<unknown>
+    export type UsersDeletionRequestMutationVariables = {data: BodyType<DeletionRequestDto>}
+
+    export const useUsersDeletionRequest = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof usersDeletionRequest>>, TError,UsersDeletionRequestMutationVariables, TContext>, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof usersDeletionRequest>>,
+        TError,
+        UsersDeletionRequestMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUsersDeletionRequestMutationOptions(options), queryClient);
+    }

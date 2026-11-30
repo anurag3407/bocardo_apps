@@ -1,0 +1,86 @@
+name: Admin · deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "admin-panel/**"
+      - "!admin-panel/**/*.md"
+      - "deploy/compose/admin.compose.yml"
+      - "deploy/scripts/deploy-admin.sh"
+      - "deploy/caddy/Caddyfile"
+      - ".github/workflows/admin-deploy.yml"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch, tag or commit to deploy (blank = latest main)"
+        required: false
+        default: ""
+
+concurrency:
+  group: admin-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Typecheck · lint · build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: admin-panel
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: admin-panel/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: admin-panel/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - env:
+          NEXT_PUBLIC_API_URL: ${{ vars.NEXT_PUBLIC_API_URL || 'https://api.bocardo.in' }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
+          NEXT_PUBLIC_MAPBOX_TOKEN: ${{ vars.EXPO_PUBLIC_MAPBOX_TOKEN }}
+        run: pnpm build
+
+  deploy:
+    name: Build & release admin on VPS
+    needs: verify
+    runs-on: [self-hosted, linux, bocardo-prod]
+    environment:
+      name: production
+      url: https://${{ vars.ADMIN_DOMAIN || 'admin.bocardo.in' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          clean: true
+
+      - name: Write host config
+        env:
+          API_ENV_FILE: ${{ secrets.API_ENV_FILE }}
+          ADMIN_ENV_FILE: ${{ secrets.ADMIN_ENV_FILE }}
+          API_DOMAIN: ${{ vars.API_DOMAIN }}
+          ADMIN_DOMAIN: ${{ vars.ADMIN_DOMAIN }}
+          ACME_EMAIL: ${{ vars.ACME_EMAIL }}
+          API_REPLICAS: ${{ vars.API_REPLICAS }}
+          API_MEMORY_LIMIT: ${{ vars.API_MEMORY_LIMIT }}
+          API_CPUS: ${{ vars.API_CPUS }}
+          API_HEAP_MB: ${{ vars.API_HEAP_MB }}
+          DRAIN_SECONDS: ${{ vars.DRAIN_SECONDS }}
+        run: deploy/scripts/write-config.sh
+
+      - name: Release admin panel
+        run: deploy/scripts/deploy-admin.sh --sha "$(git rev-parse HEAD)"

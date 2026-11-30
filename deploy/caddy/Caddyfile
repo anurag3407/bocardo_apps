@@ -1,5 +1,5 @@
 # Template. deploy.sh renders it to $BOCARDO_HOME/caddy/Caddyfile, filling in the domain and
-# email placeholders from the API_DOMAIN / ACME_EMAIL repository variables.
+# email placeholders from the API_DOMAIN / ADMIN_DOMAIN / ACME_EMAIL repository variables.
 {
 	email __ACME_EMAIL__
 	# finish in-flight requests on the old config when reloading
@@ -35,5 +35,34 @@ __API_DOMAIN__ {
 	# reverse_proxy to the live colour; deploy.sh rewrites this file on every release
 	handle {
 		import /etc/caddy/upstreams/api.caddy
+	}
+}
+
+__ADMIN_DOMAIN__ {
+	encode zstd gzip
+
+	request_body {
+		max_size 10MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	log {
+		output stdout
+		format json
+	}
+
+	handle {
+		reverse_proxy bocardo-admin:3000 {
+			health_uri /api/health
+			health_interval 10s
+			health_timeout 3s
+		}
 	}
 }

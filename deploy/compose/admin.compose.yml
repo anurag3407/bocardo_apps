@@ -1,0 +1,48 @@
+# Bocardo Admin Panel (Next.js standalone) on the shared bocardo_edge network.
+# Caddy terminates TLS for admin.bocardo.in and proxies to bocardo-admin:3000.
+
+services:
+  admin:
+    image: bocardo-admin:${IMAGE_TAG:-latest}
+    container_name: bocardo-admin
+    env_file:
+      - ${BOCARDO_HOME:-/opt/bocardo}/shared/admin.env
+    environment:
+      NODE_ENV: production
+      HOSTNAME: "0.0.0.0"
+      PORT: "3000"
+    labels:
+      app.bocardo.service: admin
+      app.bocardo.release: ${IMAGE_TAG:-latest}
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 15s
+    expose:
+      - "3000"
+    networks:
+      - edge
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "-T", "3", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          memory: ${ADMIN_MEMORY_LIMIT:-512m}
+          cpus: "${ADMIN_CPUS:-1.0}"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+
+networks:
+  edge:
+    external: true
+    name: bocardo_edge

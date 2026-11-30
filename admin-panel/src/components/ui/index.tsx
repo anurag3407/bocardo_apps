@@ -179,6 +179,16 @@ export function Stat({ label, value, hint, tone, icon }: { label: string; value:
   );
 }
 
+export function StatSkeleton() {
+  return (
+    <div className="flex flex-col gap-2 rounded-2xl border border-border bg-surface p-4 shadow-card">
+      <div className="h-3.5 w-24 animate-pulse rounded bg-surface-2" />
+      <div className="h-7 w-20 animate-pulse rounded bg-surface-2" />
+      <div className="h-3 w-32 animate-pulse rounded bg-surface-2" />
+    </div>
+  );
+}
+
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: ReactNode }) {
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
@@ -229,3 +239,7 @@ export function Logo({ size = 32, wordmark = true, className }: { size?: number;
     </span>
   );
 }
+
+export { ConfirmModal, Modal, PromptModal } from './modal';
+export { RoleGate } from './role-gate';
+export { ToastProvider, useToast } from './toast';

@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useCatalogSearch } from '@/core/api/generated/catalog/catalog';
+import { CartBar } from '@/features/cart/CartBar';
 import { RestaurantCard } from '@/features/home/RestaurantCard';
 import { useDeliveryLocation } from '@/features/location/delivery-location-store';
 import { formatPaise } from '@/lib/format';
@@ -50,7 +51,7 @@ export function SearchScreen() {
       ) : !restaurants.length && !dishes.length ? (
         <EmptyState icon="search-outline" title="No results" message={`Nothing nearby matches "${q}". Try a different dish or cuisine.`} />
       ) : (
-        <ScrollView contentContainerStyle={{ gap: spacing.md, paddingBottom: spacing.xxl }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        <ScrollView contentContainerStyle={{ gap: spacing.md, paddingBottom: 140 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           {restaurants.length ? <Text variant="overline" muted>Restaurants</Text> : null}
           {restaurants.map((r) => <RestaurantCard key={r.id} compact restaurant={r} onPress={() => router.push(`/restaurant/${r.id}`)} />)}
           {dishes.length ? <Text variant="overline" muted style={{ marginTop: spacing.sm }}>Dishes</Text> : null}
@@ -74,6 +75,7 @@ export function SearchScreen() {
           ) : null}
         </ScrollView>
       )}
+      <CartBar />
     </Screen>
   );
 }

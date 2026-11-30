@@ -53,6 +53,7 @@ export class PlaceOrderDto extends createZodDto(
     quoteId: z.uuid(),
     paymentMethod: z.enum(['cod', 'online']),
     customerNote: z.string().trim().max(300).optional(),
+    replacePendingOrderId: z.uuid().optional(),
   }),
 ) {}
 

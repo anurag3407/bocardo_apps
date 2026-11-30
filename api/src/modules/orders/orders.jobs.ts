@@ -4,6 +4,7 @@ import { sql } from 'kysely';
 import { DB, type Db } from '../../infra/database/database';
 import { JobRegistry } from '../../infra/jobs/jobs';
 import { KV_STORE, type KvStore } from '../../infra/kv/kv-store';
+import { CouponsService } from '../promotions/coupons.service';
 import { ORDER_TIMEOUTS, OrderWorkflow, SYSTEM } from './order-workflow.service';
 
 /** Restaurants that miss this many orders in a row are paused automatically. */
@@ -19,6 +20,7 @@ export class OrdersJobs implements OnModuleInit {
     @Inject(KV_STORE) private readonly kv: KvStore,
     private readonly registry: JobRegistry,
     private readonly workflow: OrderWorkflow,
+    private readonly coupons: CouponsService,
   ) {}
 
   onModuleInit() {
@@ -40,6 +42,7 @@ export class OrdersJobs implements OnModuleInit {
           cancelled_by: 'system',
         },
       });
+      await this.coupons.releaseInTx(tx, orderId);
       const r = await tx
         .updateTable('restaurants')
         .set({ missed_orders_count: sql`missed_orders_count + 1` })
@@ -72,6 +75,7 @@ export class OrdersJobs implements OnModuleInit {
         actor: SYSTEM,
         patch: { payment_status: 'failed', cancel_reason: 'Payment not completed in time' },
       });
+      await this.coupons.releaseInTx(tx, orderId);
     });
   }
 

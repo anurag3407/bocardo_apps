@@ -2,7 +2,7 @@ import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import { isAdmin, type AdminClaims } from './core/auth/claims';
 
-const PUBLIC_PATHS = ['/login', '/privacy', '/terms', '/delete-account', '/privacy.html', '/terms.html', '/delete-account.html'];
+const PUBLIC_PATHS = ['/api/health', '/login', '/privacy', '/terms', '/delete-account', '/privacy.html', '/terms.html', '/delete-account.html'];
 
 /**
  * Optimistic gate: refreshes the Supabase session cookie and keeps non-admins out of the

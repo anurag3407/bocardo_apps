@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
+import type { PaymentSession } from '@/core/payments/checkout';
 import { jsonStorage } from '@/core/storage/kv';
 
 export interface CartLine {
@@ -16,12 +17,23 @@ export interface CartLine {
   quantity: number;
 }
 
+export interface PendingCheckoutOrder {
+  orderId: string;
+  shortCode: string;
+  quoteId: string;
+  customerNote: string;
+  paymentSession: PaymentSession;
+  createdAt: number;
+}
+
 interface CartState {
   restaurantId: string | null;
   restaurantName: string | null;
   lines: CartLine[];
   couponCode: string | null;
   tipPaise: number;
+  /** Tracks an unpaid PAYMENT_PENDING order so cancelled checkouts can retry or be superseded atomically. */
+  pendingOrder: PendingCheckoutOrder | null;
   /** Returns false if the cart holds another restaurant's items (UI asks to replace). */
   add: (restaurant: { id: string; name: string }, line: Omit<CartLine, 'key' | 'quantity'>, quantity?: number) => boolean;
   replaceWith: (restaurant: { id: string; name: string }, line: Omit<CartLine, 'key' | 'quantity'>) => void;
@@ -29,12 +41,13 @@ interface CartState {
   removeItems: (menuItemIds: string[]) => void;
   setCoupon: (code: string | null) => void;
   setTip: (paise: number) => void;
+  setPendingOrder: (pending: PendingCheckoutOrder | null) => void;
   clear: () => void;
 }
 
 const lineKey = (l: Pick<CartLine, 'menuItemId' | 'variantId' | 'addonIds'>) => [l.menuItemId, l.variantId ?? '-', [...l.addonIds].sort().join(',')].join('|');
 
-const empty = { restaurantId: null, restaurantName: null, lines: [], couponCode: null, tipPaise: 0 };
+const empty = { restaurantId: null, restaurantName: null, lines: [], couponCode: null, tipPaise: 0, pendingOrder: null };
 
 /** Client-side cart, persisted across restarts. Prices here are display-only; the API re-prices. */
 export const useCart = create<CartState>()(
@@ -68,6 +81,7 @@ export const useCart = create<CartState>()(
       },
       setCoupon: (couponCode) => set({ couponCode }),
       setTip: (tipPaise) => set({ tipPaise }),
+      setPendingOrder: (pendingOrder) => set({ pendingOrder }),
       clear: () => set({ ...empty }),
     }),
     { name: 'bocardo-cart', storage: createJSONStorage(() => jsonStorage) },

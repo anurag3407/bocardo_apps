@@ -18,10 +18,12 @@ RELEASES_DIR="$BOCARDO_HOME/releases"
 UPSTREAM_FILE="$CADDY_DIR/upstreams/api.caddy"
 
 IMAGE="bocardo-api"
+ADMIN_IMAGE="bocardo-admin"
 API_PORT=4000
 EDGE_NETWORK="bocardo_edge"
 CADDY_CONTAINER="bocardo-caddy"
 API_COMPOSE="$REPO_ROOT/deploy/compose/api.compose.yml"
+ADMIN_COMPOSE="$REPO_ROOT/deploy/compose/admin.compose.yml"
 EDGE_COMPOSE="$REPO_ROOT/deploy/compose/edge.compose.yml"
 CADDY_TEMPLATE="$REPO_ROOT/deploy/caddy/Caddyfile"
 
@@ -49,6 +51,7 @@ load_config() {
   set +a
   : "${API_DOMAIN:?API_DOMAIN is not set in deploy.env}"
   : "${ACME_EMAIL:?ACME_EMAIL is not set in deploy.env}"
+  ADMIN_DOMAIN="${ADMIN_DOMAIN:-admin.bocardo.in}"
   API_REPLICAS="${API_REPLICAS:-2}"
   DRAIN_SECONDS="${DRAIN_SECONDS:-15}"
   READY_TIMEOUT="${READY_TIMEOUT:-180}"

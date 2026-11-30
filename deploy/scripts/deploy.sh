@@ -79,8 +79,9 @@ build_image() {
 
 render_caddyfile() {
   [[ "$API_DOMAIN" =~ ^[A-Za-z0-9.-]+$ ]] || die "API_DOMAIN '$API_DOMAIN' is not a hostname"
+  [[ "$ADMIN_DOMAIN" =~ ^[A-Za-z0-9.-]+$ ]] || die "ADMIN_DOMAIN '$ADMIN_DOMAIN' is not a hostname"
   [[ "$ACME_EMAIL" =~ ^[^[:space:]@]+@[^[:space:]@]+$ ]] || die "ACME_EMAIL '$ACME_EMAIL' is not an email"
-  sed -e "s/__API_DOMAIN__/$API_DOMAIN/g" -e "s/__ACME_EMAIL__/$ACME_EMAIL/g" "$CADDY_TEMPLATE"
+  sed -e "s/__API_DOMAIN__/$API_DOMAIN/g" -e "s/__ADMIN_DOMAIN__/$ADMIN_DOMAIN/g" -e "s/__ACME_EMAIL__/$ACME_EMAIL/g" "$CADDY_TEMPLATE"
 }
 
 # Network, Caddy config and the Caddy container. Idempotent; changes reload without downtime.

@@ -1,22 +1,26 @@
 import * as Crypto from 'expo-crypto';
 import { router } from 'expo-router';
-import { useRef, useState } from 'react';
-import { Alert, Pressable, StyleSheet, View } from 'react-native';
-import { isApiError, errorMessage } from '@/core/api/api-error';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, Modal, Pressable, StyleSheet, View } from 'react-native';
+import { errorMessage, isApiError } from '@/core/api/api-error';
 import { useAddressesList } from '@/core/api/generated/addresses/addresses';
 import type { PriceBreakdown } from '@/core/api/generated/model';
-import { ordersPlace } from '@/core/api/generated/orders/orders';
-import { paymentsVerify } from '@/core/api/generated/payments/payments';
+import { getOrdersDetailQueryKey, ordersPlace } from '@/core/api/generated/orders/orders';
 import { useUsersMe } from '@/core/api/generated/users/users';
 import { CheckoutCancelled, openCheckout } from '@/core/payments/checkout';
 import { queryClient } from '@/core/query/query-client';
 import { useDeliveryLocation } from '@/features/location/delivery-location-store';
 import { formatPaise } from '@/lib/format';
-import { Button, Card, Chip, Divider, EmptyState, Icon, IconBadge, Input, radius, Row, Screen, spacing, Text, useTheme, VegMark, type IconName } from '@/ui';
-import { useCart } from './cart-store';
+import { Button, Card, Chip, Divider, EmptyState, Icon, IconBadge, Input, radius, Row, Screen, spacing, Text, useTheme, VegMark } from '@/ui';
+import { addressDisplayLabel, AddressPickerSheet } from './AddressPickerSheet';
+import { cartSubtotal, useCart } from './cart-store';
+import { CouponsSheet } from './CouponsSheet';
+import { PaymentMethodSheet } from './PaymentMethodSheet';
 import { useQuote } from './use-quote';
+import { verifyPaymentWithRetry } from './verify-payment';
 
 const TIPS = [0, 2000, 3000, 5000];
+const PENDING_SESSION_MAX_AGE_MS = 10 * 60_000;
 
 export function CheckoutScreen() {
   const t = useTheme();
@@ -24,17 +28,69 @@ export function CheckoutScreen() {
   const me = useUsersMe();
   const addresses = useAddressesList();
   const delivery = useDeliveryLocation((s) => s.location);
-  const [chosenAddressId, setAddressId] = useState<string | null>(delivery?.addressId ?? null);
-  const [couponInput, setCouponInput] = useState(cart.couponCode ?? '');
+  const setDeliveryLocation = useDeliveryLocation((s) => s.set);
+
+  const deliveryAddressId = delivery?.addressId ?? null;
+
   const [customerNote, setCustomerNote] = useState('');
   const [chosenMethod, setMethod] = useState<'online' | 'cod'>('online');
   const [placing, setPlacing] = useState(false);
-  // when browsing by GPS, fall back to the saved default (serviceable) address
-  const addressId =
-    chosenAddressId ?? (addresses.data?.find((a) => a.isDefault && a.serviceable) ?? addresses.data?.find((a) => a.serviceable))?.id ?? null;
+  const [verifying, setVerifying] = useState(false);
+  const [paymentNotice, setPaymentNotice] = useState<string | null>(null);
+  const [couponsOpen, setCouponsOpen] = useState(false);
+  const [paymentsOpen, setPaymentsOpen] = useState(false);
+  const [addressesOpen, setAddressesOpen] = useState(false);
+  const [confirmed, setConfirmed] = useState<{ orderId: string; shortCode: string; restaurantName: string | null; note?: string } | null>(null);
+
+  const allAddresses = addresses.data ?? [];
+  const savedServiceable = allAddresses.filter((a) => a.serviceable);
+  const selectedAddress =
+    savedServiceable.find((a) => a.id === deliveryAddressId) ??
+    savedServiceable.find((a) => a.isDefault) ??
+    savedServiceable[0] ??
+    null;
+  const addressId = selectedAddress?.id ?? null;
+
   const quote = useQuote(addressId);
   const method = chosenMethod === 'cod' && quote.data && !quote.data.codAvailable ? 'online' : chosenMethod;
-  const idempotency = useRef<{ quoteId: string; key: string } | null>(null);
+  const idempotency = useRef<{ signature: string; key: string } | null>(null);
+
+  useEffect(() => {
+    if (!confirmed) return;
+    const timer = setTimeout(() => {
+      router.replace(`/order/${confirmed.orderId}`);
+    }, 1100);
+    return () => clearTimeout(timer);
+  }, [confirmed]);
+
+  const finishOrder = (orderId: string, shortCode: string, note?: string) => {
+    const restaurantName = cart.restaurantName;
+    cart.clear();
+    void queryClient.invalidateQueries({ queryKey: ['/orders'] });
+    void queryClient.invalidateQueries({ queryKey: getOrdersDetailQueryKey(orderId) });
+    setConfirmed({ orderId, shortCode, restaurantName, note });
+  };
+
+  if (confirmed) {
+    const orderLabel = confirmed.shortCode ? `order #${confirmed.shortCode}` : 'your order';
+    return (
+      <Screen edges={['bottom']} contentStyle={styles.confirmWrap}>
+        <View style={[styles.confirmBadge, { backgroundColor: t.successSoft }]}>
+          <Icon name="checkmark-circle" size={64} color={t.successText} />
+        </View>
+        <Text variant="title" center>Order placed!</Text>
+        <Text muted center>
+          {confirmed.note ?? `Sending ${orderLabel} to ${confirmed.restaurantName ?? 'the restaurant'}…`}
+        </Text>
+        <Button
+          title="Track order"
+          size="lg"
+          onPress={() => router.replace(`/order/${confirmed.orderId}`)}
+          style={{ marginTop: spacing.md, minWidth: 200 }}
+        />
+      </Screen>
+    );
+  }
 
   if (!cart.lines.length) {
     return (
@@ -45,34 +101,101 @@ export function CheckoutScreen() {
   }
 
   const issues = isApiError(quote.error, 'CART_INVALID') ? ((quote.error.details as { issues: { menuItemId: string; message: string }[] }).issues ?? []) : [];
+  const totalSavingsPaise = quote.data ? quote.data.pricing.discountPaise + quote.data.pricing.deliveryFeeWaivedPaise : 0;
+
+  const completeOnlinePayment = async (orderId: string, shortCode: string, session: Parameters<typeof openCheckout>[0]) => {
+    const paid = await openCheckout(session, {
+      name: me.data?.fullName,
+      phone: me.data?.phone,
+      description: `Order #${shortCode}`,
+    });
+    setVerifying(true);
+    try {
+      const outcome = await verifyPaymentWithRetry(orderId, paid);
+      finishOrder(
+        orderId,
+        shortCode,
+        outcome === 'pending_webhook' ? 'Payment received — confirming with the restaurant…' : undefined,
+      );
+    } finally {
+      setVerifying(false);
+    }
+  };
 
   const place = async () => {
+    if (!addressId) {
+      router.push('/addresses/new');
+      return;
+    }
     const q = quote.data;
     if (!q) return;
-    // same key for retries of the same quote; a new quote means a new logical order
-    if (idempotency.current?.quoteId !== q.quoteId) idempotency.current = { quoteId: q.quoteId, key: Crypto.randomUUID() };
+
+    const trimmedNote = customerNote.trim();
+    setPaymentNotice(null);
     setPlacing(true);
     try {
+      const existing = cart.pendingOrder;
+      const canReusePending =
+        method === 'online' &&
+        existing &&
+        existing.quoteId === q.quoteId &&
+        existing.customerNote === trimmedNote &&
+        Date.now() - existing.createdAt < PENDING_SESSION_MAX_AGE_MS;
+
+      if (canReusePending) {
+        await completeOnlinePayment(existing.orderId, existing.shortCode, existing.paymentSession);
+        return;
+      }
+
+      const sig = `${q.quoteId}|${method}|${trimmedNote}|${existing?.orderId ?? ''}`;
+      if (idempotency.current?.signature !== sig) {
+        idempotency.current = { signature: sig, key: Crypto.randomUUID() };
+      }
+
       const result = await ordersPlace(
-        { quoteId: q.quoteId, paymentMethod: method, customerNote: customerNote.trim() || undefined },
+        {
+          quoteId: q.quoteId,
+          paymentMethod: method,
+          customerNote: trimmedNote || undefined,
+          replacePendingOrderId: existing?.orderId,
+        },
         { headers: { 'Idempotency-Key': idempotency.current.key } },
       );
-      cart.clear();
-      void queryClient.invalidateQueries({ queryKey: ['/orders'] });
 
-      if (result.payment) {
-        try {
-          const paid = await openCheckout(result.payment, { name: me.data?.fullName, phone: me.data?.phone, description: `Order #${result.order.shortCode}` });
-          await paymentsVerify({ orderId: result.order.id, ...paid });
-        } catch (e) {
-          if (!(e instanceof CheckoutCancelled)) Alert.alert('Payment not completed', errorMessage(e));
-        }
+      if (method === 'cod' || !result.payment) {
+        finishOrder(result.order.id, result.order.shortCode);
+        return;
       }
-      router.replace(`/order/${result.order.id}`);
+
+      // Keep cart intact until payment is actually verified!
+      cart.setPendingOrder({
+        orderId: result.order.id,
+        shortCode: result.order.shortCode,
+        quoteId: q.quoteId,
+        customerNote: trimmedNote,
+        paymentSession: result.payment,
+        createdAt: Date.now(),
+      });
+
+      await completeOnlinePayment(result.order.id, result.order.shortCode, result.payment);
     } catch (e) {
-      if (isApiError(e, 'QUOTE_EXPIRED') || isApiError(e, 'QUOTE_ALREADY_USED')) {
+      if (e instanceof CheckoutCancelled) {
+        setPaymentNotice('Payment cancelled — your cart is still safe. Try again or switch payment method.');
+      } else if (isApiError(e, 'ORDER_ALREADY_PAID')) {
+        const paidOrderId = (e.details as { orderId?: string } | undefined)?.orderId;
+        if (paidOrderId) {
+          finishOrder(paidOrderId, '');
+          return;
+        }
+        Alert.alert('Order already paid', errorMessage(e));
+      } else if (isApiError(e, 'QUOTE_EXPIRED') || isApiError(e, 'QUOTE_ALREADY_USED')) {
         await quote.refetch();
-        Alert.alert('Prices updated', 'Please review your order again.');
+        Alert.alert('Prices updated', 'Please review your order and tap Pay again.');
+      } else if (isApiError(e, 'PAYMENT_SIGNATURE_INVALID')) {
+        Alert.alert('Payment verification failed', errorMessage(e));
+      } else if (e instanceof Error && !isApiError(e)) {
+        // Gateway error from Razorpay SDK
+        setPaymentNotice(`${e.message}. You can retry or switch to Cash on Delivery.`);
       } else {
         Alert.alert("Couldn't place order", errorMessage(e));
       }
@@ -81,8 +204,13 @@ export function CheckoutScreen() {
     }
   };
 
-  const savedServiceable = addresses.data?.filter((a) => a.serviceable) ?? [];
   const total = quote.data?.pricing.totalPaise;
+  const ctaDisabled = addressId ? !quote.data || quote.isFetching || !!quote.error : false;
+  const ctaTitle = !addressId
+    ? 'Add delivery address'
+    : method === 'cod'
+      ? `Place Order${total !== undefined ? ` · ${formatPaise(total)}` : ''}`
+      : `Pay${total !== undefined ? ` ${formatPaise(total)}` : ''}`;
 
   return (
     <Screen
@@ -91,22 +219,90 @@ export function CheckoutScreen() {
       edges={['bottom']}
       contentStyle={{ gap: spacing.md }}
       footer={
-        <Row gap={spacing.lg}>
-          <View style={{ gap: 1 }}>
-            <Text variant="title" style={{ fontSize: 20 }}>{total !== undefined ? formatPaise(total) : '—'}</Text>
-            <Text variant="caption" muted>{method === 'cod' ? 'Pay on delivery' : 'Total incl. taxes'}</Text>
-          </View>
+        <View style={{ gap: spacing.sm }}>
+          {totalSavingsPaise > 0 ? (
+            <Row gap={spacing.xs} justify="center" style={[styles.footerSavings, { backgroundColor: t.successSoft }]}>
+              <Icon name="sparkles" size={14} color={t.successText} />
+              <Text variant="caption" color={t.successText} style={{ fontWeight: '700' }}>
+                You save {formatPaise(totalSavingsPaise)} on this order
+              </Text>
+            </Row>
+          ) : null}
+          <Row gap={spacing.md}>
+            <Pressable
+              onPress={() => setPaymentsOpen(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Change payment method"
+              style={({ pressed }) => [styles.paySelector, { borderColor: t.border, backgroundColor: t.surface, opacity: pressed ? 0.75 : 1 }]}>
+              <Row gap={6}>
+                <Icon name={method === 'cod' ? 'cash' : 'card'} size={15} color={t.brandText} />
+                <Text variant="caption" muted style={{ fontWeight: '700' }}>PAY USING</Text>
+                <Icon name="chevron-up" size={13} color={t.textMuted} />
+              </Row>
+              <Text variant="label" numberOfLines={1} style={{ fontWeight: '800' }}>
+                {method === 'cod' ? 'Cash on Delivery' : 'Razorpay UPI/Card'}
+              </Text>
+            </Pressable>
+            <Button
+              size="lg"
+              title={ctaTitle}
+              icon={!addressId ? 'location' : method === 'cod' ? 'checkmark-circle' : 'lock-closed'}
+              disabled={ctaDisabled}
+              loading={placing}
+              onPress={place}
+              style={{ flex: 1 }}
+            />
+          </Row>
+        </View>
+      }>
+
+      {/* ── Top Delivery Address Bar ───────────────────────────── */}
+      <Card style={{ gap: spacing.sm }}>
+        <Row gap={spacing.md}>
+          <IconBadge name={selectedAddress?.label === 'work' ? 'briefcase' : 'location'} size={40} shape="square" />
+          {selectedAddress ? (
+            <View style={{ flex: 1, gap: 2 }}>
+              <Row gap={spacing.xs}>
+                <Text variant="subheading">Delivering to {addressDisplayLabel(selectedAddress)}</Text>
+                {quote.data ? <Text variant="caption" color={t.successText} style={{ fontWeight: '700' }}>· {quote.data.etaMinutes} min</Text> : null}
+              </Row>
+              <Text variant="caption" muted numberOfLines={1}>
+                {[selectedAddress.line1, selectedAddress.line2, selectedAddress.landmark].filter(Boolean).join(', ')}
+              </Text>
+            </View>
+          ) : (
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text variant="subheading">Add a delivery address</Text>
+              <Text variant="caption" muted>Required to calculate delivery fee & ETA</Text>
+            </View>
+          )}
           <Button
-            size="lg"
-            title={method === 'cod' ? 'Place order' : 'Proceed to pay'}
-            icon={method === 'cod' ? 'checkmark-circle' : 'lock-closed'}
-            disabled={!quote.data || quote.isFetching || !!quote.error}
-            loading={placing}
-            onPress={place}
-            style={{ flex: 1 }}
+            title={selectedAddress ? 'Change' : 'Add'}
+            kind="secondary"
+            size="sm"
+            onPress={() => (allAddresses.length ? setAddressesOpen(true) : router.push('/addresses/new'))}
           />
         </Row>
-      }>
+      </Card>
+
+      {paymentNotice ? (
+        <Card variant="outlined" style={{ backgroundColor: t.warningSoft, borderColor: t.warning, gap: spacing.sm }}>
+          <Row gap={spacing.sm} style={{ alignItems: 'flex-start' }}>
+            <Icon name="alert-circle" size={18} color={t.warningText} />
+            <Text variant="caption" color={t.text} style={{ flex: 1 }}>{paymentNotice}</Text>
+            <Pressable onPress={() => setPaymentNotice(null)} hitSlop={8} accessibilityLabel="Dismiss notice">
+              <Icon name="close" size={16} color={t.textMuted} />
+            </Pressable>
+          </Row>
+          {method === 'online' && quote.data?.codAvailable ? (
+            <Pressable onPress={() => { setMethod('cod'); setPaymentNotice(null); }} hitSlop={6}>
+              <Text variant="label" color={t.brandText}>Switch to Cash on Delivery →</Text>
+            </Pressable>
+          ) : null}
+        </Card>
+      ) : null}
+
+      {/* ── Cart Items ─────────────────────────────────────────── */}
       <Card style={{ gap: spacing.md }}>
         <Row gap={spacing.md}>
           <IconBadge name="restaurant" size={40} shape="square" />
@@ -165,64 +361,36 @@ export function CheckoutScreen() {
         </Row>
       ))}
 
-      <Card style={{ gap: spacing.md }}>
-        <Row gap={spacing.sm}>
-          <Icon name="pricetag" size={18} color={t.brandText} />
-          <Text variant="heading">Offers & coupons</Text>
-        </Row>
-        <Row style={{ alignItems: 'flex-start' }}>
-          <View style={{ flex: 1 }}>
-            <Input
-              value={couponInput}
-              onChangeText={(v) => setCouponInput(v.toUpperCase())}
-              placeholder="Enter coupon code"
-              accessibilityLabel="Coupon code"
-              icon="ticket-outline"
-              autoCapitalize="characters"
-              editable={!cart.couponCode}
-              error={quote.data?.couponError?.message}
-            />
-          </View>
-          {cart.couponCode ? (
-            <Button title="Remove" kind="ghost" onPress={() => { cart.setCoupon(null); setCouponInput(''); }} style={{ minHeight: 52 }} />
-          ) : (
-            <Button title="Apply" kind="secondary" disabled={couponInput.length < 3} onPress={() => cart.setCoupon(couponInput.trim())} style={{ minHeight: 52 }} />
-          )}
-        </Row>
-        {cart.couponCode && quote.data?.pricing.discountPaise ? (
-          <Row gap={spacing.sm} style={[styles.saved, { backgroundColor: t.limeSoft }]}>
-            <Icon name="checkmark-circle" size={18} color={t.successText} />
-            <Text variant="label" color={t.successText}>You save {formatPaise(quote.data.pricing.discountPaise)} with {cart.couponCode}</Text>
-          </Row>
-        ) : null}
-      </Card>
-
-      <Card style={{ gap: spacing.md }}>
-        <Row gap={spacing.sm}>
-          <Icon name="location" size={18} color={t.brandText} />
-          <Text variant="heading">Deliver to</Text>
-        </Row>
-        {savedServiceable.map((a) => {
-          const selected = addressId === a.id;
-          return (
-            <Pressable
-              key={a.id}
-              onPress={() => setAddressId(a.id)}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: selected }}
-              style={[styles.choice, { borderColor: selected ? t.brand : t.border, backgroundColor: selected ? t.brandSoft : 'transparent' }]}>
-              <Icon name={a.label === 'home' ? 'home' : a.label === 'work' ? 'briefcase' : 'location'} size={20} color={selected ? t.brandText : t.textMuted} />
+      {/* ── Offers & Coupons ───────────────────────────────────── */}
+      <Card style={{ gap: spacing.sm }}>
+        <Pressable onPress={() => setCouponsOpen(true)} accessibilityRole="button" style={({ pressed }) => [{ opacity: pressed ? 0.7 : 1 }]}>
+          <Row justify="space-between" gap={spacing.md}>
+            <Row gap={spacing.sm} style={{ flex: 1 }}>
+              <IconBadge name="pricetag" size={36} shape="square" background={t.brandSoft} color={t.brandText} />
               <View style={{ flex: 1, gap: 2 }}>
-                <Text variant="subheading">{a.label[0].toUpperCase() + a.label.slice(1)}</Text>
-                <Text variant="caption" muted numberOfLines={2}>{a.line1}{a.landmark ? `, ${a.landmark}` : ''}</Text>
+                <Text variant="heading">
+                  {cart.couponCode ? `${cart.couponCode} applied` : 'Apply coupon'}
+                </Text>
+                <Text variant="caption" color={quote.data?.couponError ? t.dangerText : cart.couponCode && quote.data?.pricing.discountPaise ? t.successText : t.textMuted}>
+                  {quote.data?.couponError?.message
+                    ?? (cart.couponCode && quote.data?.pricing.discountPaise
+                      ? `You save ${formatPaise(quote.data.pricing.discountPaise)} with this code`
+                      : 'View available offers & promo codes')}
+                </Text>
               </View>
-              <Icon name={selected ? 'radio-button-on' : 'radio-button-off'} size={22} color={selected ? t.brand : t.textSubtle} />
-            </Pressable>
-          );
-        })}
-        <Button title={savedServiceable.length ? 'Add new address' : 'Add a delivery address'} icon="add" kind={savedServiceable.length ? 'ghost' : 'secondary'} onPress={() => router.push('/addresses/new')} />
+            </Row>
+            {cart.couponCode ? (
+              <Pressable onPress={() => cart.setCoupon(null)} hitSlop={10} accessibilityRole="button">
+                <Text variant="label" color={t.dangerText}>Remove</Text>
+              </Pressable>
+            ) : (
+              <Icon name="chevron-forward" size={18} color={t.textMuted} />
+            )}
+          </Row>
+        </Pressable>
       </Card>
 
+      {/* ── Tip Delivery Partner ───────────────────────────────── */}
       <Card style={{ gap: spacing.md }}>
         <Row gap={spacing.sm}>
           <Icon name="heart" size={18} color={t.dangerText} />
@@ -238,6 +406,7 @@ export function CheckoutScreen() {
         </Row>
       </Card>
 
+      {/* ── Cooking & Delivery Instructions ────────────────────── */}
       <Card style={{ gap: spacing.md }}>
         <Row gap={spacing.sm}>
           <Icon name="create" size={18} color={t.brandText} />
@@ -248,25 +417,51 @@ export function CheckoutScreen() {
 
       {quote.data ? <BillCard pricing={quote.data.pricing} /> : null}
 
-      <Card style={{ gap: spacing.md }}>
-        <Row gap={spacing.sm}>
-          <Icon name="wallet" size={18} color={t.brandText} />
-          <Text variant="heading">Pay with</Text>
-        </Row>
-        <PayOption icon="card" label="UPI, cards & netbanking" hint="Pay securely with Razorpay" active={method === 'online'} onPress={() => setMethod('online')} />
-        <PayOption
-          icon="cash"
-          label="Cash on delivery"
-          hint={quote.data && !quote.data.codAvailable ? 'Not available for this order' : 'Pay the delivery partner'}
-          active={method === 'cod'}
-          disabled={quote.data ? !quote.data.codAvailable : false}
-          onPress={() => setMethod('cod')}
-        />
-      </Card>
       <Row gap={spacing.sm} justify="center">
         <Icon name="shield-checkmark" size={14} color={t.textSubtle} />
         <Text variant="caption" subtle>Safe and secure payments</Text>
       </Row>
+
+      <CouponsSheet
+        visible={couponsOpen}
+        restaurantId={cart.restaurantId}
+        itemTotalPaise={quote.data?.pricing.itemTotalPaise ?? cartSubtotal(cart.lines)}
+        appliedCode={cart.couponCode}
+        couponError={quote.data?.couponError?.message}
+        onApply={(code) => cart.setCoupon(code)}
+        onRemove={() => cart.setCoupon(null)}
+        onClose={() => setCouponsOpen(false)}
+      />
+
+      <PaymentMethodSheet
+        visible={paymentsOpen}
+        selected={method}
+        codAvailable={quote.data?.codAvailable ?? true}
+        totalPaise={total}
+        onSelect={(m) => setMethod(m)}
+        onClose={() => setPaymentsOpen(false)}
+      />
+
+      <AddressPickerSheet
+        visible={addressesOpen}
+        addresses={allAddresses}
+        selectedId={addressId}
+        onSelect={(a) => {
+          setDeliveryLocation({ addressId: a.id, label: addressDisplayLabel(a), lat: a.lat, lng: a.lng });
+        }}
+        onAddNew={() => router.push('/addresses/new')}
+        onClose={() => setAddressesOpen(false)}
+      />
+
+      <Modal visible={verifying} transparent animationType="fade">
+        <View style={[styles.verifyingBackdrop, { backgroundColor: t.overlay }]}>
+          <Card style={styles.verifyingCard}>
+            <ActivityIndicator size="large" color={t.brand} />
+            <Text variant="heading" center>Confirming your payment…</Text>
+            <Text variant="caption" muted center>Please wait while we place your order</Text>
+          </Card>
+        </View>
+      </Modal>
     </Screen>
   );
 }
@@ -328,29 +523,14 @@ function Stepper({ value, onChange }: { value: number; onChange: (n: number) => 
   );
 }
 
-function PayOption({ icon, label, hint, active, disabled, onPress }: { icon: IconName; label: string; hint: string; active: boolean; disabled?: boolean; onPress: () => void }) {
-  const t = useTheme();
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={disabled}
-      accessibilityRole="radio"
-      accessibilityState={{ checked: active, disabled }}
-      style={[styles.choice, { borderColor: active ? t.brand : t.border, backgroundColor: active ? t.brandSoft : 'transparent', opacity: disabled ? 0.45 : 1 }]}>
-      <IconBadge name={icon} size={36} shape="square" background={active ? t.surfaceRaised : t.surface} color={active ? t.brandText : t.textMuted} />
-      <View style={{ flex: 1, gap: 2 }}>
-        <Text variant="subheading">{label}</Text>
-        <Text variant="caption" muted>{hint}</Text>
-      </View>
-      <Icon name={active ? 'radio-button-on' : 'radio-button-off'} size={22} color={active ? t.brand : t.textSubtle} />
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   stepper: { flexDirection: 'row', gap: spacing.md, alignItems: 'center', borderWidth: 1, borderRadius: radius.sm, paddingHorizontal: spacing.sm, paddingVertical: 5 },
-  choice: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, borderWidth: 1.5, borderRadius: radius.md, padding: spacing.md },
   warning: { borderRadius: radius.md, padding: spacing.md },
-  saved: { borderRadius: radius.sm, padding: spacing.sm },
   dashed: { borderTopWidth: 1, borderStyle: 'dashed', marginVertical: spacing.xs },
+  paySelector: { borderWidth: 1, borderRadius: radius.md, paddingHorizontal: spacing.md, paddingVertical: spacing.xs + 2, justifyContent: 'center', maxWidth: 148, gap: 1 },
+  footerSavings: { borderRadius: radius.sm, paddingVertical: 5, paddingHorizontal: spacing.sm },
+  confirmWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.xl, gap: spacing.md },
+  confirmBadge: { width: 108, height: 108, borderRadius: 54, alignItems: 'center', justifyContent: 'center' },
+  verifyingBackdrop: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.xl },
+  verifyingCard: { width: '100%', maxWidth: 320, alignItems: 'center', gap: spacing.md, padding: spacing.xl },
 });

@@ -109,15 +109,16 @@ export class OrdersService {
   async cancelByCustomer(userId: string, orderId: string, reason: string) {
     await this.ownedOrder(userId, orderId);
     await this.workflow
-      .run((tx) =>
-        this.workflow.transition(tx, {
+      .run(async (tx) => {
+        await this.workflow.transition(tx, {
           orderId,
           to: 'CANCELLED',
           from: ['PAYMENT_PENDING', 'PLACED'],
           actor: { type: 'customer', id: userId },
           patch: { cancel_reason: reason, cancelled_by: 'customer' },
-        }),
-      )
+        });
+        await this.coupons.releaseInTx(tx, orderId);
+      })
       .catch((err) => {
         if (err instanceof AppError && err.code === 'ORDER_STATE_CHANGED') {
           throw AppError.conflict(
@@ -148,6 +149,13 @@ export class OrdersService {
         'r.logo_url',
       ])
       .where('o.customer_id', '=', userId)
+      .where((eb) =>
+        eb.or([
+          eb('o.status', '!=', 'CANCELLED'),
+          eb('o.cancel_reason', 'is', null),
+          eb('o.cancel_reason', '!=', 'Checkout updated'),
+        ]),
+      )
       .orderBy('o.created_at', 'desc')
       .limit(limit + 1);
     if (cursor) q = q.where('o.created_at', '<', new Date(cursor));
@@ -229,6 +237,26 @@ export class OrdersService {
     quote: StoredQuote,
     input: PlaceOrderDto,
   ): Promise<Order> {
+    if (input.replacePendingOrderId) {
+      const prev = await this.workflow.lock(tx, input.replacePendingOrderId);
+      if (prev.customer_id !== userId) throw AppError.notFound('Order');
+      if (prev.status === 'PAYMENT_PENDING') {
+        await this.workflow.transition(tx, {
+          orderId: prev.id,
+          to: 'CANCELLED',
+          actor: { type: 'customer', id: userId },
+          patch: { cancel_reason: 'Checkout updated', cancelled_by: 'customer' },
+        });
+        await this.coupons.releaseInTx(tx, prev.id);
+      } else if (prev.status !== 'CANCELLED' && prev.status !== 'PAYMENT_FAILED') {
+        throw AppError.conflict(
+          'ORDER_ALREADY_PAID',
+          'Your previous payment succeeded — opening your order.',
+          { orderId: prev.id },
+        );
+      }
+    }
+
     const orderId = randomUUID();
     // re-check the coupon inside the transaction: limits may have been reached since the quote
     const coupon = quote.couponId

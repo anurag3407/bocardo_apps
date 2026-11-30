@@ -4,6 +4,7 @@ import { ShieldCheck } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { Button, ErrorNote, Input, Logo } from '@/components/ui';
+import { isAdmin, type AdminClaims } from '@/core/auth/claims';
 import { supabase } from '@/core/auth/supabase-browser';
 
 /** Email + password, then TOTP when the admin has MFA enrolled (required for production admins). */
@@ -19,6 +20,14 @@ export function LoginForm({ notAdmin }: { notAdmin: boolean }) {
   const finish = async () => {
     // new JWT may carry freshly granted admin claims
     await supabase.auth.refreshSession();
+    const { data } = await supabase.auth.getClaims();
+    const claims = data?.claims as AdminClaims | undefined;
+    if (!isAdmin(claims)) {
+      await supabase.auth.signOut();
+      setError('This account does not have console access.');
+      setLoading(false);
+      return;
+    }
     router.replace('/');
     router.refresh();
   };
@@ -27,7 +36,7 @@ export function LoginForm({ notAdmin }: { notAdmin: boolean }) {
     e.preventDefault();
     setLoading(true);
     setError(null);
-    const { error: err } = await supabase.auth.signInWithPassword({ email, password });
+    const { error: err } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
     if (err) {
       setError(err.message);
       setLoading(false);
@@ -50,6 +59,7 @@ export function LoginForm({ notAdmin }: { notAdmin: boolean }) {
     e.preventDefault();
     if (!mfa) return;
     setLoading(true);
+    setError(null);
     const { error: err } = await supabase.auth.mfa.challengeAndVerify({ factorId: mfa.factorId, code });
     if (err) {
       setError(err.message);
@@ -73,7 +83,7 @@ export function LoginForm({ notAdmin }: { notAdmin: boolean }) {
         </form>
       ) : (
         <form onSubmit={signIn} className="flex flex-col gap-4">
-          <Input label="Email" type="email" autoComplete="email" placeholder="you@bocardo.app" required value={email} onChange={(e) => setEmail(e.target.value)} className="h-11" />
+          <Input label="Email" type="email" autoComplete="email" placeholder="admin@bocardo.in" required value={email} onChange={(e) => setEmail(e.target.value)} className="h-11" />
           <Input label="Password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} className="h-11" />
           <Button type="submit" loading={loading} className="mt-2 h-11">Sign in</Button>
         </form>

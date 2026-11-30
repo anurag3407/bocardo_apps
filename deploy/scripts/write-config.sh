@@ -45,9 +45,16 @@ if [[ "$public_url" != "https://$API_DOMAIN" ]]; then
   warn "API_PUBLIC_URL is '$public_url' but API_DOMAIN is '$API_DOMAIN'; QStash callbacks go to API_PUBLIC_URL"
 fi
 
+if [[ -n "${ADMIN_ENV_FILE:-}" ]]; then
+  printf '%s\n' "$ADMIN_ENV_FILE" | tr -d '\r' >"$SHARED_DIR/admin.env.tmp"
+  mv -f "$SHARED_DIR/admin.env.tmp" "$SHARED_DIR/admin.env"
+  log "admin.env updated from the ADMIN_ENV_FILE secret"
+fi
+
 cat >"$SHARED_DIR/deploy.env.tmp" <<EOF
 # Written by deploy/scripts/write-config.sh from repository variables. Edits here are overwritten.
 API_DOMAIN=$API_DOMAIN
+ADMIN_DOMAIN=${ADMIN_DOMAIN:-admin.bocardo.in}
 ACME_EMAIL=$ACME_EMAIL
 API_REPLICAS=${API_REPLICAS:-2}
 API_MEMORY_LIMIT=${API_MEMORY_LIMIT:-512m}
