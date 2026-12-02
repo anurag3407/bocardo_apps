@@ -36,6 +36,17 @@ jobs:
       matrix:
         app: ${{ (github.event_name == 'push' || inputs.app == 'all') && fromJSON('["customer-app","restaurant-app","rider-app"]') || fromJSON(format('["{0}-app"]', inputs.app)) }}
     steps:
+      # React Native release builds (Gradle + Kotlin daemon + Metro + R8) can exhaust the hosted
+      # runner's RAM/disk, which kills the runner ("lost communication"). Free disk, add swap,
+      # and log resource use so a recurrence is diagnosable.
+      - name: Free disk space & add swap
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /opt/hostedtoolcache/CodeQL "$AGENT_TOOLSDIRECTORY/PyPy" || true
+          sudo swapoff -a || true
+          sudo fallocate -l 10G /swapfile-ci && sudo chmod 600 /swapfile-ci && sudo mkswap /swapfile-ci >/dev/null && sudo swapon /swapfile-ci
+          free -h; df -h /
+          nohup bash -c 'while true; do date +%T; free -m | sed -n 2,3p; df -h / | tail -1; sleep 60; done' > "$RUNNER_TEMP/res.log" 2>&1 &
+
       - uses: actions/checkout@v4
 
       - uses: pnpm/action-setup@v4
@@ -78,7 +89,7 @@ jobs:
           EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
           EXPO_PUBLIC_GOOGLE_MAPS_API_KEY: ${{ vars.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY }}
           EXPO_PUBLIC_WEB_URL: ${{ vars.EXPO_PUBLIC_WEB_URL || 'https://bocardo.in' }}
-          GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g
+          GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g -Dkotlin.daemon.jvm.options=-Xmx1536m
         run: |
           if [[ -z "$EXPO_PUBLIC_GOOGLE_MAPS_API_KEY" ]]; then
             echo "::warning::EXPO_PUBLIC_GOOGLE_MAPS_API_KEY repo variable is not set — maps will render blank in this APK"
@@ -86,9 +97,13 @@ jobs:
           npx expo prebuild --platform android --non-interactive
           cd android
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a
+          ./gradlew assembleRelease --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a
           mkdir -p "$RUNNER_TEMP/apk"
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/apk/bocardo-${{ matrix.app }}-test-${GITHUB_SHA::7}.apk"
+
+      - name: Resource log
+        if: always()
+        run: tail -n 80 "$RUNNER_TEMP/res.log" || true
 
       - uses: actions/upload-artifact@v4
         with:
