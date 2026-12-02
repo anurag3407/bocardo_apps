@@ -3,6 +3,9 @@
 #
 #   API_ENV_FILE    (secret)   full contents of the API's .env; skipped when empty, keeping the file on disk
 #   SUPABASE_SEND_SMS_HOOK_SECRET, DEV_OTP_WEBHOOK_URL, FIREBASE_SERVICE_ACCOUNT_BASE64, SUPABASE_SERVICE_ROLE_KEY (secrets, optional) upserted into api.env
+#   GOOGLE_MAPS_API_KEY (secret) + GEO_PROVIDER / MAPS_ROUTING_TIER (variables, optional)  upserted into api.env
+#   TURN_SECRET     (secret, optional) enables the coturn relay: writes shared/turn.env and TURN_* into api.env
+#                   (TURN_URLS / TURN_EXTERNAL_IP variables override the auto-detected public IP)
 #   API_DOMAIN      (variable) e.g. api.bocardo.in — must resolve to this VPS
 #   ACME_EMAIL      (variable) Let's Encrypt account email
 #   API_REPLICAS, API_MEMORY_LIMIT, API_CPUS, API_HEAP_MB, DRAIN_SECONDS   (variables, optional)
@@ -39,6 +42,30 @@ apply_secret SUPABASE_SEND_SMS_HOOK_SECRET "${SUPABASE_SEND_SMS_HOOK_SECRET:-}"
 apply_secret DEV_OTP_WEBHOOK_URL "${DEV_OTP_WEBHOOK_URL:-}"
 apply_secret FIREBASE_SERVICE_ACCOUNT_BASE64 "${FIREBASE_SERVICE_ACCOUNT_BASE64:-}"
 apply_secret SUPABASE_SERVICE_ROLE_KEY "${SUPABASE_SERVICE_ROLE_KEY:-}"
+
+# ── Google Maps (server key, IP-restricted to this VPS) ────────────────────────
+apply_secret GOOGLE_MAPS_API_KEY "${GOOGLE_MAPS_API_KEY:-}"
+if [[ -n "${GOOGLE_MAPS_API_KEY:-}" ]]; then
+  apply_secret GEO_PROVIDER "${GEO_PROVIDER:-google}"
+  apply_secret MAPS_ROUTING_TIER "${MAPS_ROUTING_TIER:-essentials}"
+fi
+
+# ── TURN relay for in-app calls ────────────────────────────────────────────────
+if [[ -n "${TURN_SECRET:-}" ]]; then
+  turn_ip="${TURN_EXTERNAL_IP:-}"
+  if [[ -z "$turn_ip" ]]; then
+    # GCE metadata first, then a public echo service
+    turn_ip="$(curl -fsS -m 3 -H 'Metadata-Flavor: Google' \
+      http://169.254.169.254/computeMetadata/v1/instance/network-interfaces/0/access-configs/0/external-ip 2>/dev/null \
+      || curl -fsS -m 5 https://api.ipify.org 2>/dev/null || true)"
+  fi
+  [[ "$turn_ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "could not determine the public IPv4 for TURN; set the TURN_EXTERNAL_IP variable"
+  printf 'TURN_SECRET=%s\nTURN_REALM=%s\nTURN_EXTERNAL_IP=%s\n' "$TURN_SECRET" "${TURN_REALM:-bocardo.in}" "$turn_ip" >"$SHARED_DIR/turn.env.tmp"
+  mv -f "$SHARED_DIR/turn.env.tmp" "$SHARED_DIR/turn.env"
+  apply_secret TURN_SECRET "$TURN_SECRET"
+  apply_secret TURN_URLS "${TURN_URLS:-turn:${turn_ip}:3478?transport=udp,turn:${turn_ip}:3478?transport=tcp}"
+  log "TURN relay configured for $turn_ip"
+fi
 
 # The release endpoint must not share APP_SECRET with delivery-OTP derivation.
 # Generate once per host when the operator has not supplied a dedicated secret;

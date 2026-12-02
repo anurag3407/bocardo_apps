@@ -116,6 +116,12 @@ jobs:
           DEV_OTP_WEBHOOK_URL: ${{ secrets.DEV_OTP_WEBHOOK_URL }}
           FIREBASE_SERVICE_ACCOUNT_BASE64: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_BASE64 }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
+          GEO_PROVIDER: ${{ vars.GEO_PROVIDER }}
+          MAPS_ROUTING_TIER: ${{ vars.MAPS_ROUTING_TIER }}
+          TURN_SECRET: ${{ secrets.TURN_SECRET }}
+          TURN_URLS: ${{ vars.TURN_URLS }}
+          TURN_EXTERNAL_IP: ${{ vars.TURN_EXTERNAL_IP }}
           API_DOMAIN: ${{ vars.API_DOMAIN }}
           ACME_EMAIL: ${{ vars.ACME_EMAIL }}
           API_REPLICAS: ${{ vars.API_REPLICAS }}
