@@ -1,0 +1,99 @@
+name: Mobile · test APKs
+
+# Installable test builds on GitHub's runners: no EAS queue, no version bump, nothing published
+# to users and no deploys. Each APK is a release-mode build (JS bundled, no dev server needed),
+# signed with the debug keystore, arm64-v8a only for speed. Download it from the run's Artifacts.
+#
+# Runs on pushes to launch/** or test-build/** branches, or by hand once this file is on main.
+
+on:
+  push:
+    branches: ['launch/**', 'test-build/**']
+    paths:
+      - 'customer-app/**'
+      - 'restaurant-app/**'
+      - 'rider-app/**'
+      - '.github/workflows/mobile-test-build.yml'
+  workflow_dispatch:
+    inputs:
+      app:
+        description: Which app(s) to build
+        type: choice
+        default: all
+        options: [all, customer, restaurant, rider]
+
+concurrency:
+  group: mobile-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Test APK · ${{ matrix.app }}
+    if: ${{ github.event_name == 'push' || inputs.app == 'all' || format('{0}-app', inputs.app) == matrix.app }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [customer-app, restaurant-app, rider-app]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '10.33.0'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: ${{ matrix.app }}/pnpm-lock.yaml
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Accept Android SDK licenses
+        run: |
+          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMGR="$(find "${SDK_DIR}/cmdline-tools" -maxdepth 3 -name sdkmanager 2>/dev/null | head -n1 || true)"
+          if [[ -n "$SDKMGR" ]]; then yes | "$SDKMGR" --licenses >/dev/null 2>&1 || true; fi
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install dependencies
+        working-directory: ${{ matrix.app }}
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        working-directory: ${{ matrix.app }}
+        run: pnpm typecheck
+
+      - name: Prebuild & assemble release APK (arm64)
+        working-directory: ${{ matrix.app }}
+        env:
+          # no EAS_BUILD_PROFILE: the release-env guard is for store builds only
+          EXPO_PUBLIC_API_URL: ${{ vars.EXPO_PUBLIC_API_URL || 'https://api.bocardo.in' }}
+          EXPO_PUBLIC_SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL }}
+          EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
+          EXPO_PUBLIC_GOOGLE_MAPS_API_KEY: ${{ vars.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY }}
+          EXPO_PUBLIC_WEB_URL: ${{ vars.EXPO_PUBLIC_WEB_URL || 'https://bocardo.in' }}
+          GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g
+        run: |
+          if [[ -z "$EXPO_PUBLIC_GOOGLE_MAPS_API_KEY" ]]; then
+            echo "::warning::EXPO_PUBLIC_GOOGLE_MAPS_API_KEY repo variable is not set — maps will render blank in this APK"
+          fi
+          npx expo prebuild --platform android --non-interactive
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a
+          mkdir -p "$RUNNER_TEMP/apk"
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/apk/bocardo-${{ matrix.app }}-test-${GITHUB_SHA::7}.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.app }}-test-apk
+          path: ${{ runner.temp }}/apk/*.apk
+          retention-days: 14
+          if-no-files-found: error

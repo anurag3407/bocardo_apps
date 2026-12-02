@@ -130,7 +130,8 @@ export default ({ config }: ConfigContext): ExpoConfig =>
     ['expo-splash-screen', { backgroundColor: '#6CDCF9', image: './assets/images/splash-icon.png', imageWidth: 180 }],
     'expo-sqlite',
     ['expo-location', { locationWhenInUsePermission: 'Bocardo Partner uses your location to pin your outlet on the map.' }],
-    ['expo-audio', { microphonePermission: false, recordAudioAndroid: false }],
+    // in-app calls need the microphone; don't let any plugin strip it
+    ['expo-audio', { microphonePermission: 'Bocardo Partner uses the microphone for in-app calls with customers and riders. Your number is never shared.', recordAudioAndroid: true }],
     [
       'expo-image-picker',
       {

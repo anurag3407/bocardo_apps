@@ -152,13 +152,14 @@ export default ({ config }: ConfigContext): ExpoConfig =>
         isAndroidForegroundServiceEnabled: true,
       },
     ],
-    ['expo-audio', { microphonePermission: false, recordAudioAndroid: false }],
+    // in-app calls need the microphone; don't let any plugin strip it
+    ['expo-audio', { microphonePermission: 'Bocardo Rider uses the microphone for in-app calls with customers and restaurants. Your number is never shared.', recordAudioAndroid: true }],
     [
       'expo-image-picker',
       {
         cameraPermission: 'Bocardo Rider uses the camera to photograph delivered packages as proof of delivery and capture KYC documents.',
         photosPermission: 'Bocardo Rider needs access to your photos to upload KYC documents for verification.',
-        microphonePermission: false,
+        microphonePermission: 'Bocardo Rider uses the microphone for in-app calls with customers and restaurants. Your number is never shared.',
       },
     ],
     // without a monochrome small icon Android renders the launcher icon as a white square

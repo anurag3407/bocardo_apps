@@ -95,11 +95,13 @@ export function HomeScreen() {
   const [cuisine, setCuisine] = useState<string | undefined>();
   const [vegOnly, setVegOnly] = useState(false);
   const [sort, setSort] = useState<CatalogNearbySort | undefined>();
-  const filtering = !!(cuisine || vegOnly || sort);
+  const narrowed = !!(cuisine || vegOnly || sort);
 
   const coords = { lat: location?.lat ?? 0, lng: location?.lng ?? 0 };
   // one request renders the whole discovery page; the server caches per area
-  const feed = useCatalogHomeFeed(coords, { query: { enabled: !!location, staleTime: 2 * 60_000 } });
+  const feed = useCatalogHomeFeed(coords, { query: { enabled: !!location, staleTime: 2 * 60_000, retry: 1 } });
+  // an API without /home-feed (older deploy) or a failed feed falls back to the plain nearby list
+  const filtering = narrowed || feed.isError;
   // filtered list only when the user narrows things down
   const nearby = useCatalogNearby(
     { ...coords, cuisine, vegOnly: vegOnly || undefined, sort: sort ?? 'relevance' },
@@ -147,11 +149,11 @@ export function HomeScreen() {
       {SORTS.map((s) => (
         <Chip key={s.key} label={s.label} icon={s.icon} active={sort === s.key} onPress={() => setSort((cur) => (cur === s.key ? undefined : s.key))} />
       ))}
-      {filtering ? <Chip label="Clear" icon="close-circle" active={false} onPress={clearFilters} /> : null}
+      {narrowed ? <Chip label="Clear" icon="close-circle" active={false} onPress={clearFilters} /> : null}
     </ScrollView>
   );
 
-  const cuisines = feed.data?.cuisines ?? [];
+  const cuisines = feed.data?.cuisines ?? (nearby.data?.cuisines ?? []).map((name) => ({ name, count: 0 }));
   const cuisineRail = cuisines.length ? (
     <View style={{ gap: spacing.md }}>
       <SectionTitle title="What’s on your mind?" />
@@ -160,7 +162,7 @@ export function HomeScreen() {
           const active = cuisine === c.name;
           const bg = [t.skySoft, t.limeSoft, t.sunSoft, t.peachSoft, t.grapeSoft][i % 5];
           return (
-            <Pressable key={c.name} onPress={() => setCuisine((cur) => (cur === c.name ? undefined : c.name))} accessibilityRole="button" accessibilityState={{ selected: active }} accessibilityLabel={`${c.name}, ${c.count} restaurants`} style={styles.cuisine}>
+            <Pressable key={c.name} onPress={() => setCuisine((cur) => (cur === c.name ? undefined : c.name))} accessibilityRole="button" accessibilityState={{ selected: active }} accessibilityLabel={c.count ? `${c.name}, ${c.count} restaurants` : c.name} style={styles.cuisine}>
               <View style={[styles.cuisineDisc, { backgroundColor: bg, borderColor: active ? t.brand : 'transparent' }]}>
                 <Text style={{ fontSize: 34 }} accessible={false}>{cuisineEmoji(c.name)}</Text>
               </View>

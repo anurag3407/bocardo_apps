@@ -1,10 +1,10 @@
 import * as Notifications from 'expo-notifications';
 import { Alert, PermissionsAndroid, Platform } from 'react-native';
-import InCallManager from 'react-native-incall-manager';
 import { mediaDevices, RTCPeerConnection, type MediaStream } from 'react-native-webrtc';
 import { errorMessage, isApiError } from '../api/api-error';
 import { voipAnswer, voipDecline, voipEnd, voipGet, voipOffer, voipStart } from '../api/generated/calls/calls';
 import type { StartVoipCallDtoTarget, VoipCall } from '../api/generated/model';
+import { setSpeaker, startCallAudio, startRingback, startRingtone, stopCallAudio, stopTones } from './call-audio';
 import { IDLE, useCall } from './call-store';
 
 /**
@@ -72,7 +72,7 @@ function createPeer(call: VoipCall): Pc {
       dropTimer = null;
       if (useCall.getState().phase !== 'active') {
         set({ phase: 'active', connectedAt: Date.now() });
-        InCallManager.stopRingback();
+        stopTones();
         later(() => void hangup(), call.maxDurationS * 1000);
       }
     } else if (state === 'disconnected') {
@@ -134,13 +134,7 @@ function teardown() {
   pc?.close();
   pc = null;
   answering = false;
-  try {
-    InCallManager.stopRingtone();
-    InCallManager.stopRingback();
-    InCallManager.stop();
-  } catch {
-    // native module missing in tests
-  }
+  stopCallAudio();
 }
 
 function finish(reason: string) {
@@ -171,7 +165,8 @@ export async function startOutgoing(orderId: string, target: StartVoipCallDtoTar
     const call = await voipStart(orderId, { target });
     current = call;
     set({ callId: call.callId, peerName: call.peer.name, orderShortCode: call.orderShortCode });
-    InCallManager.start({ media: 'audio', ringback: '_DTMF_' });
+    await startCallAudio();
+    startRingback();
     pc = createPeer(call);
     await attachMic(pc);
     const offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: false });
@@ -224,11 +219,7 @@ export async function receiveIncoming(callId: string) {
     peerRole: call.peer.role,
     orderShortCode: call.orderShortCode,
   });
-  try {
-    InCallManager.startRingtone('_DEFAULT_', [0, 800, 800], 'playback', call.ringTimeoutS);
-  } catch {
-    // ringtone is a nicety
-  }
+  startRingtone();
   startPolling(); // notices the caller hanging up even if realtime is down
   const age = (Date.now() - new Date(call.createdAt).getTime()) / 1000;
   later(() => {
@@ -240,11 +231,7 @@ export async function accept() {
   const callId = useCall.getState().callId;
   if (!callId || answering || useCall.getState().phase !== 'incoming') return;
   answering = true;
-  try {
-    InCallManager.stopRingtone();
-  } catch {
-    // ignore
-  }
+  stopTones();
   if (!(await ensureMic())) {
     answering = false;
     return;
@@ -260,7 +247,7 @@ export async function accept() {
       call = await voipGet(callId);
     }
     if (!call.offer) throw new Error('The caller could not be reached');
-    InCallManager.start({ media: 'audio' });
+    await startCallAudio();
     pc = createPeer(call);
     await attachMic(pc);
     await pc.setRemoteDescription({ type: 'offer', sdp: call.offer });
@@ -304,11 +291,7 @@ export function toggleMute() {
 
 export function toggleSpeaker() {
   const speaker = !useCall.getState().speaker;
-  try {
-    InCallManager.setForceSpeakerphoneOn(speaker);
-  } catch {
-    // ignore
-  }
+  setSpeaker(speaker);
   set({ speaker });
 }
 
