@@ -15,7 +15,7 @@ type NullableTimestamp = ColumnType<
 type Json<T> = ColumnType<T, string, string>;
 type Id = Generated<string>;
 
-export type AdminRole = 'super_admin' | 'ops' | 'support' | 'finance';
+export type AdminRole = 'super_admin' | 'ops' | 'support' | 'finance' | 'onboarding' | 'viewer';
 export type RestaurantStatus = 'pending' | 'active' | 'suspended' | 'rejected';
 export type KycStatus = 'pending' | 'approved' | 'rejected' | 'suspended';
 export type OrderStatus =
@@ -179,6 +179,7 @@ export interface RestaurantsTable {
   rejection_reason: string | null;
   verified_at: NullableTimestamp;
   verified_by: string | null;
+  submitted_at: NullableTimestamp;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
 }
@@ -311,6 +312,7 @@ export interface RidersTable {
   rejection_reason: string | null;
   verified_at: NullableTimestamp;
   verified_by: string | null;
+  submitted_at: NullableTimestamp;
   kyc_status: Generated<KycStatus>;
   city_id: string | null;
   is_online: Generated<boolean>;
@@ -558,6 +560,10 @@ export interface CallLogsTable {
   provider_ref: string | null;
   status: Generated<string>;
   duration_seconds: number | null;
+  callee_id: string | null;
+  answered_at: NullableTimestamp;
+  ended_at: NullableTimestamp;
+  end_reason: string | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
 }

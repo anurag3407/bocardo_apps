@@ -150,3 +150,40 @@ export class SearchResultDto extends createZodDto(
     ),
   }),
 ) {}
+
+// ── Home feed (recommendations) ─────────────────────────────────────────────
+export const HomeSectionSchema = z
+  .object({
+    key: z.enum(['order_again', 'for_you', 'popular', 'top_rated', 'fastest', 'new']),
+    title: z.string(),
+    subtitle: z.string().nullable(),
+    restaurants: z.array(RestaurantCardSchema),
+  })
+  .meta({ id: 'HomeSection' });
+
+export const TrendingDishSchema = z
+  .object({
+    itemId: z.string(),
+    name: z.string(),
+    pricePaise: z.number().int(),
+    isVeg: z.boolean(),
+    imageUrl: z.string().nullable(),
+    /** Delivered orders containing it in the last 14 days (0 for bestseller fallbacks). */
+    orderCount: z.number().int(),
+    restaurant: RestaurantCardSchema,
+  })
+  .meta({ id: 'TrendingDish' });
+
+export class HomeFeedQueryDto extends createZodDto(LatLngQuery) {}
+
+export class HomeFeedDto extends createZodDto(
+  z.object({
+    serviceable: z.boolean(),
+    personalized: z.boolean(),
+    sections: z.array(HomeSectionSchema),
+    trendingDishes: z.array(TrendingDishSchema),
+    cuisines: z.array(z.object({ name: z.string(), count: z.number().int() })),
+    /** Every restaurant delivering here, ranked by the recommendation score. */
+    restaurants: z.array(RestaurantCardSchema),
+  }),
+) {}

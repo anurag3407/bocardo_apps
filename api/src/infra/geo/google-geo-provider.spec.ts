@@ -34,7 +34,20 @@ describe('GoogleGeoProvider', () => {
     const from: LatLng = { lat: 12.9716, lng: 77.5946 };
     const to: LatLng = { lat: 12.9816, lng: 77.6046 };
 
+    it('uses the cheapest (essentials) SKU by default and scales car time to scooters', async () => {
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ routes: [{ distanceMeters: 1000, duration: '600s' }] }),
+      } as unknown as Response);
+      const result = await provider.route(from, to);
+      const body = JSON.parse((global.fetch as jest.Mock).mock.calls[0][1].body as string);
+      expect(body.travelMode).toBe('DRIVE');
+      expect(body.routingPreference).toBe('TRAFFIC_UNAWARE');
+      expect(result).toEqual({ distanceM: 1000, durationS: 510 });
+    });
+
     it('returns distance and duration from Google Routes API', async () => {
+      provider = new GoogleGeoProvider(apiKey, undefined, 'enterprise');
       global.fetch = jest.fn().mockResolvedValue({
         ok: true,
         json: async () => ({
@@ -57,6 +70,7 @@ describe('GoogleGeoProvider', () => {
     });
 
     it('falls back to DRIVE mode when TWO_WHEELER returns HTTP 400', async () => {
+      provider = new GoogleGeoProvider(apiKey, undefined, 'enterprise');
       global.fetch = jest
         .fn()
         .mockResolvedValueOnce({
@@ -72,7 +86,7 @@ describe('GoogleGeoProvider', () => {
 
       const result = await provider.route(from, to);
 
-      expect(result).toEqual({ distanceM: 3100, durationS: 600 });
+      expect(result).toEqual({ distanceM: 3100, durationS: 510 });
       expect(global.fetch).toHaveBeenCalledTimes(2);
     });
 
@@ -94,6 +108,7 @@ describe('GoogleGeoProvider', () => {
     const destination: LatLng = { lat: 12.9816, lng: 77.6046 };
 
     it('returns indexed matrix estimates from Google Routes Matrix API', async () => {
+      provider = new GoogleGeoProvider(apiKey, undefined, 'enterprise');
       global.fetch = jest.fn().mockResolvedValue({
         ok: true,
         json: async () => [

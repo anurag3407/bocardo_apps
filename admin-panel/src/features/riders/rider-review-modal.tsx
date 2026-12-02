@@ -13,8 +13,7 @@ import {
 } from 'lucide-react';
 import { Badge, Button } from '@/components/ui';
 import { useAdminAccountsRiderDocuments } from '@/core/api/generated/admin/admin';
-import { can } from '@/core/auth/claims';
-import { useAdmin } from '@/core/auth/use-admin';
+import { useAccess } from '@/core/auth/use-access';
 import type { AdminRider } from '@/core/api/generated/model';
 import { statusTone } from '@/lib/format';
 
@@ -51,13 +50,13 @@ export function RiderReviewModal({
   onSuspend,
   loading,
 }: RiderReviewModalProps) {
-  const { role } = useAdmin();
+  const { can } = useAccess();
   const [rejecting, setRejecting] = useState(false);
   const [suspending, setSuspending] = useState(false);
   const [customReason, setCustomReason] = useState('');
 
   const docsQuery = useAdminAccountsRiderDocuments(rider?.id ?? '', {
-    query: { enabled: !!rider?.id && can(role, 'ops') },
+    query: { enabled: !!rider?.id && can('riders.review') },
   });
 
   if (!rider) return null;

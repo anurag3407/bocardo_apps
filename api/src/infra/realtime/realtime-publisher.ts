@@ -44,4 +44,8 @@ export const topics = {
   restaurant: (restaurantId: string) => `restaurant:${restaurantId}`,
   rider: (riderId: string) => `rider:${riderId}`,
   adminOps: (cityId: string) => `admin:ops:${cityId}`,
+  /** Every admin: new partner applications for the approvals inbox. */
+  adminApprovals: 'admin:approvals',
+  /** One person's private inbox (VoIP call signalling). */
+  user: (userId: string) => `user:${userId}`,
 };

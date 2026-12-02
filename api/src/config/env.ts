@@ -62,7 +62,9 @@ export const envSchema = z
     FIREBASE_SERVICE_ACCOUNT_PATH: optionalString,
     FIREBASE_SERVICE_ACCOUNT_BASE64: optionalString,
 
-    GEO_PROVIDER: z.enum(['mapbox', 'google']).default('mapbox'),
+    GEO_PROVIDER: z.enum(['mapbox', 'google']).default('google'),
+    /** Google Routes SKU: essentials (cheapest, default) | pro (live traffic) | enterprise (2-wheeler + traffic). */
+    MAPS_ROUTING_TIER: z.enum(['essentials', 'pro', 'enterprise']).default('essentials'),
     MAPBOX_ACCESS_TOKEN: optionalString,
     GOOGLE_MAPS_API_KEY: optionalString,
     /** Hard daily caps on billable Google events; beyond them the API degrades to estimates. */
@@ -71,7 +73,22 @@ export const envSchema = z
     /** Day cap for Mapbox matrix/route calls; beyond it the API degrades to estimates. */
     MAPS_DAILY_MAPBOX_ELEMENTS: z.coerce.number().int().positive().default(50_000),
 
-    TELEPHONY_PROVIDER: z.enum(['exotel', 'twilio', 'direct']).default('direct'),
+    /**
+     * Phone-network (PSTN) bridge, only used by old app versions and as an opt-in fallback.
+     * In-app VoIP calling needs no provider; `none` disables the PSTN bridge entirely.
+     */
+    TELEPHONY_PROVIDER: z.enum(['none', 'exotel', 'twilio', 'direct']).default('none'),
+    /**
+     * In-app calling (WebRTC). Media goes peer-to-peer, or through our own coturn relay when
+     * NAT blocks that. TURN_URLS: comma-separated, e.g.
+     * "turn:turn.bocardo.app:3478?transport=udp,turn:turn.bocardo.app:3478?transport=tcp,turns:turn.bocardo.app:5349".
+     * TURN_SECRET must equal coturn's static-auth-secret (time-limited REST credentials).
+     */
+    TURN_URLS: optionalString,
+    TURN_SECRET: optionalString,
+    /** Defaults to the TURN host's STUN port, else a public STUN server in development. */
+    STUN_URLS: optionalString,
+    TURN_CREDENTIAL_TTL_S: z.coerce.number().int().min(300).max(86_400).default(3600),
     EXOTEL_SID: optionalString,
     EXOTEL_API_KEY: optionalString,
     EXOTEL_API_TOKEN: optionalString,
@@ -123,7 +140,25 @@ export const envSchema = z
       ctx.addIssue({
         code: 'custom',
         path: ['TELEPHONY_PROVIDER'],
-        message: 'direct dialing exposes phone numbers; use exotel or twilio',
+        message: 'direct dialing exposes phone numbers; use none (in-app calling), exotel or twilio',
+      });
+    }
+    if (!env.TURN_URLS || !env.TURN_SECRET) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['TURN_URLS'],
+        message:
+          'TURN_URLS and TURN_SECRET are required in production: without a relay, in-app calls fail behind carrier NAT',
+      });
+    }
+    if (
+      (env.TELEPHONY_PROVIDER === 'exotel' || env.TELEPHONY_PROVIDER === 'twilio') &&
+      !env.TELEPHONY_WEBHOOK_TOKEN
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['TELEPHONY_WEBHOOK_TOKEN'],
+        message: 'required when a PSTN telephony provider is configured',
       });
     }
     if (env.SMS_PROVIDER === 'log') {
@@ -211,7 +246,6 @@ export const envSchema = z
       'RAZORPAY_KEY_ID',
       'RAZORPAY_KEY_SECRET',
       'RAZORPAY_WEBHOOK_SECRET',
-      'TELEPHONY_WEBHOOK_TOKEN',
       'SUPABASE_SEND_SMS_HOOK_SECRET',
     ];
     for (const key of required) {

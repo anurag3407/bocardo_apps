@@ -29,7 +29,10 @@ import { Msg91SmsSender } from './sms/msg91-sms-sender';
 import { SMS_SENDER } from './sms/sms-sender';
 import { TwilioSmsSender } from './sms/twilio-sms-sender';
 import { StorageService } from './storage/storage.service';
-import { DirectTelephonyProvider } from './telephony/direct-telephony-provider';
+import {
+  DirectTelephonyProvider,
+  DisabledTelephonyProvider,
+} from './telephony/direct-telephony-provider';
 import { ExotelTelephonyProvider } from './telephony/exotel-telephony-provider';
 import { TELEPHONY_PROVIDER } from './telephony/telephony-provider';
 import { TwilioTelephonyProvider } from './telephony/twilio-telephony-provider';
@@ -97,6 +100,7 @@ const logger = new Logger('InfraModule');
             callerId: env.TWILIO_CALLER_ID,
           });
         }
+        if (env.TELEPHONY_PROVIDER === 'none') return new DisabledTelephonyProvider();
         logger.warn('TELEPHONY_PROVIDER=direct — calls expose real numbers (development only)');
         return new DirectTelephonyProvider();
       },
@@ -144,7 +148,7 @@ const logger = new Logger('InfraModule');
           if (env.GOOGLE_MAPS_API_KEY) {
             const budget = new MapsBudget(kv, env.MAPS_DAILY_ROUTE_ELEMENTS);
             return new CachingGeoProvider(
-              new GoogleGeoProvider(env.GOOGLE_MAPS_API_KEY, budget),
+              new GoogleGeoProvider(env.GOOGLE_MAPS_API_KEY, budget, env.MAPS_ROUTING_TIER),
               kv,
             );
           }

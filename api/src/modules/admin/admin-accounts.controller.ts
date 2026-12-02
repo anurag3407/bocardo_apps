@@ -13,9 +13,10 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { createZodDto, ZodResponse } from 'nestjs-zod';
 import { z } from 'zod';
 import type { AuthUser } from '../../common/auth/auth-user';
-import { AdminRoles, CurrentUser, Roles } from '../../common/auth/decorators';
+import { Can, CurrentUser, Roles } from '../../common/auth/decorators';
 import { LedgerService } from '../finance/ledger.service';
 import {
+  AdminAccountListDto,
   AdminRestaurantDto,
   AdminRestaurantPageDto,
   AdminRestaurantsQueryDto,
@@ -27,6 +28,8 @@ import {
   BlockUserDto,
   CashDepositDto,
   GrantAdminDto,
+  InviteAdminDto,
+  InviteAdminResultDto,
   RestaurantDocumentsDto,
   RestaurantStatusDto,
   RestaurantTermsDto,
@@ -49,28 +52,28 @@ export class AdminAccountsController {
     private readonly ledger: LedgerService,
   ) {}
 
-  @AdminRoles('ops', 'support', 'finance')
+  @Can('restaurants.view')
   @Get('restaurants')
   @ZodResponse({ type: AdminRestaurantPageDto })
   restaurants(@Query() q: AdminRestaurantsQueryDto) {
     return this.accounts.restaurants(q);
   }
 
-  @AdminRoles('ops', 'support', 'finance')
+  @Can('restaurants.view')
   @Get('restaurants/:id')
   @ZodResponse({ type: AdminRestaurantDto })
   restaurant(@Param('id', ParseUUIDPipe) id: string) {
     return this.accounts.restaurant(id);
   }
 
-  @AdminRoles('ops')
+  @Can('restaurants.review')
   @Get('restaurants/:id/documents')
   @ZodResponse({ type: RestaurantDocumentsDto })
   restaurantDocuments(@Param('id', ParseUUIDPipe) id: string) {
     return this.accounts.getRestaurantDocuments(id);
   }
 
-  @AdminRoles('ops')
+  @Can('restaurants.review')
   @Post('restaurants/:id/status')
   @ZodResponse({ type: AdminRestaurantDto, status: 200 })
   setRestaurantStatus(
@@ -81,7 +84,7 @@ export class AdminAccountsController {
     return this.accounts.setRestaurantStatus(id, user.id, body);
   }
 
-  @AdminRoles('ops', 'finance')
+  @Can('restaurants.terms')
   @Patch('restaurants/:id/terms')
   @ZodResponse({ type: AdminRestaurantDto })
   setRestaurantTerms(
@@ -92,28 +95,28 @@ export class AdminAccountsController {
     return this.accounts.setRestaurantTerms(id, user.id, body);
   }
 
-  @AdminRoles('ops', 'support', 'finance')
+  @Can('riders.view')
   @Get('riders')
   @ZodResponse({ type: AdminRiderPageDto })
   riders(@Query() q: AdminRidersQueryDto) {
     return this.accounts.riders(q);
   }
 
-  @AdminRoles('ops', 'support', 'finance')
+  @Can('riders.view')
   @Get('riders/:id')
   @ZodResponse({ type: AdminRiderDto })
   rider(@Param('id', ParseUUIDPipe) id: string) {
     return this.accounts.rider(id);
   }
 
-  @AdminRoles('ops')
+  @Can('riders.review')
   @Get('riders/:id/documents')
   @ZodResponse({ type: RiderDocumentsDto })
   riderDocuments(@Param('id', ParseUUIDPipe) id: string) {
     return this.accounts.getRiderDocuments(id);
   }
 
-  @AdminRoles('ops')
+  @Can('riders.review')
   @Post('riders/:id/kyc')
   @ZodResponse({ type: AdminRiderDto, status: 200 })
   setRiderKyc(
@@ -124,7 +127,7 @@ export class AdminAccountsController {
     return this.accounts.setRiderKyc(id, user.id, body);
   }
 
-  @AdminRoles('finance', 'ops')
+  @Can('riders.cash')
   @Post('riders/:id/cash-deposit')
   @ZodResponse({ type: AdminRiderDto, status: 200 })
   async cashDeposit(
@@ -136,14 +139,14 @@ export class AdminAccountsController {
     return this.accounts.rider(id);
   }
 
-  @AdminRoles('support', 'ops')
+  @Can('customers.view')
   @Get('users')
   @ZodResponse({ type: AdminUserPageDto })
   users(@Query() q: AdminUsersQueryDto) {
     return this.accounts.users(q);
   }
 
-  @AdminRoles('support', 'ops')
+  @Can('customers.block')
   @Post('users/:id/block')
   @HttpCode(204)
   async block(
@@ -154,7 +157,21 @@ export class AdminAccountsController {
     await this.accounts.setBlocked(id, user.id, body.blocked, body.reason);
   }
 
-  @AdminRoles('super_admin')
+  @Can('admins.manage')
+  @Get('admins')
+  @ZodResponse({ type: AdminAccountListDto })
+  admins() {
+    return this.accounts.listAdmins();
+  }
+
+  @Can('admins.manage')
+  @Post('admins/invite')
+  @ZodResponse({ type: InviteAdminResultDto, status: 200 })
+  inviteAdmin(@CurrentUser() user: AuthUser, @Body() body: InviteAdminDto) {
+    return this.accounts.inviteAdmin(user.id, body);
+  }
+
+  @Can('admins.manage')
   @Post('admins')
   @ZodResponse({ type: GrantAdminResultDto, status: 200 })
   grantAdmin(@CurrentUser() user: AuthUser, @Body() body: GrantAdminDto) {

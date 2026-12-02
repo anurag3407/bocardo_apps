@@ -9,6 +9,12 @@
 export interface AppConfigDto {
   minVersion: string;
   /** @nullable */
+  latestVersion?: string | null;
+  /** @nullable */
+  apkUrl?: string | null;
+  /** @nullable */
+  releaseNotes?: string | null;
+  /** @nullable */
   supportPhone: string | null;
   /** @nullable */
   supportEmail: string | null;

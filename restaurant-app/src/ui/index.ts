@@ -9,4 +9,5 @@ export { Logo } from './Logo';
 export { Screen, ScreenTitle } from './Screen';
 export { Divider, EmptyState, ErrorState, ListItem, Loading, Row, SectionGap, SectionHeader, Skeleton } from './States';
 export { Text } from './Text';
-export { elevation, font, radius, spacing, useTheme } from './theme';
+export { Avatar, Gradient, OfferCard, Ribbon, type GradientName } from './Gradient';
+export { elevation, font, gradients, radius, spacing, useTheme } from './theme';

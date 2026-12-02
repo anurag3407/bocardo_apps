@@ -15,8 +15,10 @@ import {
   UserCheck,
 } from 'lucide-react';
 import Link from 'next/link';
-import { Badge, Button, ErrorNote, PageHeader, Stat, StatSkeleton } from '@/components/ui';
-import { useAdminOpsOverview } from '@/core/api/generated/admin/admin';
+import { Badge, Button, Card, ErrorNote, PageHeader, Stat, StatSkeleton } from '@/components/ui';
+import { BarChart } from '@/components/ui/charts';
+import { useAdminInsightsAnalytics, useAdminOpsOverview } from '@/core/api/generated/admin/admin';
+import { useAccess } from '@/core/auth/use-access';
 import { useHealthReady } from '@/core/api/generated/health/health';
 import { useCityScope } from '@/features/common/city-picker';
 import { formatDateTime, formatPaise, humanize } from '@/lib/format';
@@ -25,7 +27,13 @@ export function OverviewView() {
   const { cityId, picker } = useCityScope();
   const overview = useAdminOpsOverview({ cityId }, { query: { refetchInterval: 15_000 } });
   const health = useHealthReady({ query: { refetchInterval: 30_000 } });
+  const { can } = useAccess();
+  const trend = useAdminInsightsAnalytics(
+    { cityId, days: 14 },
+    { query: { enabled: can('analytics.view'), staleTime: 5 * 60_000 } },
+  );
   const o = overview.data;
+  const pending = o ? o.pendingRestaurants + o.pendingRiders : 0;
 
   return (
     <>
@@ -67,6 +75,18 @@ export function OverviewView() {
         </div>
       ) : o ? (
         <div className="flex flex-col gap-8">
+          {pending > 0 && can('approvals.view') ? (
+            <Link
+              href="/approvals"
+              className="flex items-center gap-4 rounded-2xl bg-gradient-to-r from-sun to-lime p-4 text-ink shadow-card transition hover:brightness-[1.03]">
+              <span className="grid size-11 place-items-center rounded-xl bg-white/70"><UserCheck className="size-5" /></span>
+              <div className="flex-1">
+                <div className="font-bold">{pending} partner application{pending > 1 ? 's' : ''} waiting for review</div>
+                <div className="text-sm opacity-75">{o.pendingRestaurants} restaurants · {o.pendingRiders} riders</div>
+              </div>
+              <span className="text-sm font-bold">Open inbox →</span>
+            </Link>
+          ) : null}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Stat label="GMV today" icon={<IndianRupee />} value={formatPaise(o.gmvTodayPaise)} />
             <Link href="/orders" className="transition hover:scale-[1.01]">
@@ -104,10 +124,7 @@ export function OverviewView() {
             <Link href="/restaurants" className="transition hover:scale-[1.01]">
               <Stat label="Restaurants open" icon={<Store />} value={o.restaurantsOpen} />
             </Link>
-            <Link
-              href={o.pendingRestaurants >= o.pendingRiders ? '/restaurants' : '/riders'}
-              className="transition hover:scale-[1.01]"
-            >
+            <Link href="/approvals" className="transition hover:scale-[1.01]">
               <Stat
                 label="Pending approvals"
                 icon={<UserCheck />}
@@ -135,6 +152,24 @@ export function OverviewView() {
               hint="No verified ticket — likely bots / SMS pumping"
             />
           </div>
+          {trend.data ? (
+            <Card
+              title="Orders, last 14 days"
+              actions={
+                <Link href="/analytics" className="text-xs font-semibold text-brand-text hover:underline">
+                  Full analytics →
+                </Link>
+              }>
+              <BarChart
+                ariaLabel="Orders per day, last 14 days"
+                height={160}
+                data={trend.data.daily.map((d) => ({
+                  label: new Date(`${d.date}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }),
+                  value: d.orders,
+                }))}
+              />
+            </Card>
+          ) : null}
           <div>
             <div className="mb-3 flex items-center justify-between">
               <h2 className="text-[15px] font-bold tracking-tight">Active orders by stage</h2>

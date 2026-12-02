@@ -5,12 +5,13 @@
  * Customer, restaurant-partner, rider and admin endpoints. Money is in paise.
  * OpenAPI spec version: 1.0.0
  */
-import type { GrantAdminDtoAdminRole } from './grantAdminDtoAdminRole';
+import type { AdminRoleKey } from './adminRoleKey';
 
 export interface GrantAdminDto {
+  /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$ */
+  userId?: string;
   /** @pattern ^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$ */
   email?: string;
   phone?: string;
-  /** @nullable */
-  adminRole: GrantAdminDtoAdminRole;
+  adminRole: AdminRoleKey | null;
 }

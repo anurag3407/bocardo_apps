@@ -1,0 +1,54 @@
+# coturn: the TURN relay for in-app (WebRTC) calls. Most calls connect peer-to-peer; the relay
+# only carries audio when both phones sit behind strict NATs (common on Indian mobile carriers).
+# Audio is ~40 kbit/s per call, so a small VPS relays hundreds of concurrent calls.
+#
+# Auth uses the TURN REST scheme: the API mints short-lived credentials with HMAC(TURN_SECRET),
+# so no user list lives here. deploy.sh passes these from $BOCARDO_HOME/shared/turn.env:
+#   TURN_SECRET=<same value as TURN_SECRET in api.env>
+#   TURN_REALM=bocardo.in
+#   TURN_EXTERNAL_IP=<public IPv4 of this VPS>
+#
+# Host networking: a relay needs a large UDP port range, which Docker's proxy handles badly.
+
+services:
+  coturn:
+    image: coturn/coturn:4.7-alpine
+    container_name: bocardo-coturn
+    restart: unless-stopped
+    network_mode: host
+    command:
+      - --listening-port=3478
+      - --min-port=49160
+      - --max-port=49400
+      - --external-ip=${TURN_EXTERNAL_IP:?set TURN_EXTERNAL_IP in turn.env}
+      - --realm=${TURN_REALM:-bocardo.in}
+      - --use-auth-secret
+      - --static-auth-secret=${TURN_SECRET:?set TURN_SECRET in turn.env}
+      - --fingerprint
+      - --no-cli
+      - --no-tls
+      - --no-dtls
+      - --no-multicast-peers
+      - --stale-nonce=600
+      # a phone needs a couple of allocations; cap abuse
+      - --user-quota=12
+      - --total-quota=1200
+      - --max-bps=256000
+      # never relay into private / link-local / metadata ranges (SSRF through TURN)
+      - --denied-peer-ip=0.0.0.0-0.255.255.255
+      - --denied-peer-ip=10.0.0.0-10.255.255.255
+      - --denied-peer-ip=100.64.0.0-100.127.255.255
+      - --denied-peer-ip=127.0.0.0-127.255.255.255
+      - --denied-peer-ip=169.254.0.0-169.254.255.255
+      - --denied-peer-ip=172.16.0.0-172.31.255.255
+      - --denied-peer-ip=192.168.0.0-192.168.255.255
+      - --denied-peer-ip=::1
+      - --denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+      - --denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+      - --log-file=stdout
+      - --simple-log
+    logging:
+      driver: json-file
+      options:
+        max-size: 20m
+        max-file: "3"

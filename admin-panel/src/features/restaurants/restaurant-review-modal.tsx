@@ -4,8 +4,7 @@ import { useState } from 'react';
 import { ExternalLink, FileCheck, AlertCircle, CheckCircle2, Building2, CreditCard, ShieldCheck, X, MapPin, Phone, Mail, User } from 'lucide-react';
 import { Badge, Button } from '@/components/ui';
 import { useAdminAccountsRestaurantDocuments } from '@/core/api/generated/admin/admin';
-import { can } from '@/core/auth/claims';
-import { useAdmin } from '@/core/auth/use-admin';
+import { useAccess } from '@/core/auth/use-access';
 import type { AdminRestaurant } from '@/core/api/generated/model';
 import { statusTone } from '@/lib/format';
 
@@ -24,7 +23,8 @@ export interface RestaurantReviewModalProps {
   onApprove: (id: string) => void;
   onReject: (id: string, reason: string) => void;
   onSuspend: (id: string, reason: string) => void;
-  onEditTerms: (r: AdminRestaurant) => void;
+  /** Omit to hide the terms button (e.g. from the approvals inbox). */
+  onEditTerms?: (r: AdminRestaurant) => void;
   loading?: boolean;
 }
 
@@ -37,13 +37,13 @@ export function RestaurantReviewModal({
   onEditTerms,
   loading,
 }: RestaurantReviewModalProps) {
-  const { role } = useAdmin();
+  const { can } = useAccess();
   const [rejecting, setRejecting] = useState(false);
   const [suspending, setSuspending] = useState(false);
   const [customReason, setCustomReason] = useState('');
 
   const docsQuery = useAdminAccountsRestaurantDocuments(restaurant?.id ?? '', {
-    query: { enabled: !!restaurant?.id && can(role, 'ops') },
+    query: { enabled: !!restaurant?.id && can('restaurants.review') },
   });
 
   if (!restaurant) return null;
@@ -395,9 +395,13 @@ export function RestaurantReviewModal({
 
         {/* Modal Footer Actions */}
         <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-6 py-4 bg-surface-2/40">
-          <Button variant="ghost" onClick={() => onEditTerms(restaurant)}>
-            Edit Commercial Terms
-          </Button>
+          {onEditTerms && can('restaurants.terms') ? (
+            <Button variant="ghost" onClick={() => onEditTerms(restaurant)}>
+              Edit Commercial Terms
+            </Button>
+          ) : (
+            <span />
+          )}
 
           <div className="flex flex-wrap items-center gap-2">
             {restaurant.status !== 'active' ? (

@@ -22,7 +22,7 @@ export interface CreateItemDto {
   /** @nullable */
   imageUrl?: string | null;
   /**
-     * @minimum 0
+     * @minimum 100
      * @maximum 1000000
      */
   pricePaise: number;

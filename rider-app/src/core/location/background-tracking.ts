@@ -1,4 +1,4 @@
-import { Alert } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
 import { httpClient } from '../api/http-client';
@@ -173,6 +173,15 @@ export async function currentPosition() {
 }
 
 /** Opens turn-by-turn navigation in Google Maps (falls back to the browser). */
+/**
+ * Turn-by-turn in the Google Maps app (free for us — no Directions API call). On Android the
+ * `google.navigation:` intent starts navigation straight away in two-wheeler mode (`mode=l`);
+ * elsewhere the universal link opens Maps (or the browser) with the route.
+ */
 export function navigationUrl(lat: number, lng: number) {
+  if (Platform.OS === 'android') return `google.navigation:q=${lat},${lng}&mode=l`;
   return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=two-wheeler`;
 }
+
+export const navigationFallbackUrl = (lat: number, lng: number) =>
+  `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=two-wheeler`;

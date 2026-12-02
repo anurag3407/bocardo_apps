@@ -5,7 +5,7 @@ import { useMemo, useState } from 'react';
 import { Badge, Button, Card, ErrorNote, PageHeader, RoleGate } from '@/components/ui';
 import { useAdminOpsLiveMap } from '@/core/api/generated/admin/admin';
 import { useCityScope } from '@/features/common/city-picker';
-import { MapView, type MapPoint } from '@/features/common/mapbox-map';
+import { MapView, type MapPoint } from '@/features/common/map-view';
 import { useRealtime } from '@/features/common/use-realtime';
 import { formatDateTime, humanize } from '@/lib/format';
 
@@ -73,7 +73,7 @@ export function LiveView() {
   }, [live.data]);
 
   return (
-    <RoleGate allowed={['ops', 'support']}>
+    <RoleGate permission="live.view">
       {cityTopics.map((topic) => (
         <CityRealtimeListener key={topic} topic={topic} onMessage={pushAlert} />
       ))}

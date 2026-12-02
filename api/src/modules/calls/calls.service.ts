@@ -7,6 +7,7 @@ import {
   TELEPHONY_PROVIDER,
   type TelephonyProvider,
 } from '../../infra/telephony/telephony-provider';
+import { TelephonyDisabledError } from '../../infra/telephony/direct-telephony-provider';
 import { canCall, type CallParty } from './call-policy';
 
 const CALL_TIME_LIMIT_S = 10 * 60;
@@ -32,6 +33,11 @@ export class CallsService {
   ) {}
 
   async connect(userId: string, orderId: string, callee: CallParty): Promise<CallResult> {
+    if (this.telephony.name === 'none')
+      throw AppError.conflict(
+        'USE_IN_APP_CALLING',
+        'Calling now happens inside the app. Please update Bocardo to call.',
+      );
     const order = await this.db
       .selectFrom('orders as o')
       .innerJoin('restaurants as r', 'r.id', 'o.restaurant_id')
@@ -108,6 +114,7 @@ export class CallsService {
           }
         : { mode: 'direct', dial: result.dial, message: 'Dialling directly (development mode)' };
     } catch (err) {
+      if (err instanceof TelephonyDisabledError) throw err;
       this.logger.error(`call connect failed: ${(err as Error).message}`);
       await this.db
         .updateTable('call_logs')

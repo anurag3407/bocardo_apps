@@ -5,14 +5,13 @@ import { useState } from 'react';
 import { Badge, Button, DataTable, ErrorNote, Input, Modal, PageHeader, RoleGate, Tabs, Textarea } from '@/components/ui';
 import { adminPlatformUpdateTicket, useAdminPlatformTickets } from '@/core/api/generated/admin/admin';
 import type { AdminPlatformTicketsStatus, SupportTicket } from '@/core/api/generated/model';
-import { can } from '@/core/auth/claims';
-import { useAdmin } from '@/core/auth/use-admin';
+import { useAccess } from '@/core/auth/use-access';
 import { useAction } from '@/features/common/use-action';
 import { formatDateTime, formatPaise, humanize, statusTone } from '@/lib/format';
 
 export function TicketsView() {
-  const { role } = useAdmin();
-  const canResolve = can(role, 'support');
+  const { can } = useAccess();
+  const canResolve = can('tickets.manage');
   const [status, setStatus] = useState<AdminPlatformTicketsStatus>('open');
   const [limit, setLimit] = useState(50);
   const [resolving, setResolving] = useState<{ ticket: SupportTicket; withRefund: boolean } | null>(null);
@@ -32,7 +31,7 @@ export function TicketsView() {
   };
 
   return (
-    <RoleGate allowed={['support', 'ops']}>
+    <RoleGate permission="tickets.view">
       <PageHeader title="Support tickets" />
       <Tabs
         value={status}

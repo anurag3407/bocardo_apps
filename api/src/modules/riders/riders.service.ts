@@ -119,12 +119,22 @@ export class RidersService {
           bank_cheque_document_path: input.bankChequeDocumentPath ?? null,
           kyc_status: 'pending',
           rejection_reason: null,
+          submitted_at: new Date(),
         })
         .execute();
 
       await this.users.addRole(userId, 'rider', tx);
     });
+    await this.notifyAdmins(userId, input.fullName ?? null, false);
     return this.profile(userId);
+  }
+
+  /** Lights up the console's approvals inbox; best effort. */
+  private async notifyAdmins(riderId: string, name: string | null, resubmitted: boolean) {
+    const payload = { kind: 'rider', id: riderId, name, resubmitted, at: new Date().toISOString() };
+    await this.realtime
+      .publish({ topic: topics.adminApprovals, event: 'application_submitted', payload })
+      .catch(() => undefined);
   }
 
   async resubmit(userId: string, input: RiderResubmitDto): Promise<RiderProfileDto> {
@@ -204,11 +214,13 @@ export class RidersService {
           }),
           kyc_status: 'pending',
           rejection_reason: null,
+          submitted_at: new Date(),
         })
         .where('id', '=', userId)
         .execute();
     });
 
+    await this.notifyAdmins(userId, input.fullName ?? null, true);
     return this.profile(userId);
   }
 

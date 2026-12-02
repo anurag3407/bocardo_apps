@@ -9,6 +9,7 @@ import { startSessionSync, useSession } from '@/core/auth/session-store';
 import { queryClient } from '@/core/query/query-client';
 import { ForceUpdateGate } from '@/features/shell/ForceUpdateGate';
 import { SignedInEffects } from '@/features/shell/SignedInEffects';
+import { CallLayer } from '@/features/calls/CallLayer';
 
 SplashScreen.preventAutoHideAsync();
 startSessionSync();
@@ -31,6 +32,7 @@ export default function RootLayout() {
       <ThemeProvider value={navigationTheme(scheme === 'dark' ? DarkTheme : DefaultTheme, t)}>
         <ForceUpdateGate>
           {signedIn ? <SignedInEffects /> : null}
+          {signedIn ? <CallLayer /> : null}
           <Stack
             screenOptions={{
               headerBackButtonDisplayMode: 'minimal',

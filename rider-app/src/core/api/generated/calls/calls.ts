@@ -6,18 +6,32 @@
  * OpenAPI spec version: 1.0.0
  */
 import {
-  useMutation
+  useMutation,
+  useQuery
 } from '@tanstack/react-query';
 import type {
+  DataTag,
+  DefinedInitialDataOptions,
+  DefinedUseQueryResult,
   MutationFunction,
   QueryClient,
+  QueryFunction,
+  QueryKey,
+  UndefinedInitialDataOptions,
   UseMutationOptions,
-  UseMutationResult
+  UseMutationResult,
+  UseQueryOptions,
+  UseQueryResult
 } from '@tanstack/react-query';
 
 import type {
   CallResultDto,
-  StartCallDto
+  EndCallDto,
+  SdpDto,
+  StartCallDto,
+  StartVoipCallDto,
+  VoipCall,
+  VoipCallListDto
 } from '../model';
 
 import { httpClient } from '../../http-client';
@@ -27,6 +41,21 @@ import type { ErrorType , BodyType } from '../../http-client';
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
 
+
+const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
+  const result = { queryKey } as T & { queryKey: K };
+  for (const key of Object.keys(query)) {
+    // The explicit queryKey always wins, matching the previous
+    // `{ ...query, queryKey }` spread where it was set last.
+    if (key === 'queryKey') continue;
+    Object.defineProperty(result, key, {
+      enumerable: true,
+      configurable: true,
+      get: () => (query as Record<string, unknown>)[key],
+    });
+  }
+  return result;
+};
 
 export const getCallsStartUrl = (id: string,) => {
 
@@ -109,4 +138,587 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
         TContext
       > => {
       return useMutation(getCallsStartMutationOptions(options), queryClient);
+    }
+    export const getVoipStartUrl = (id: string,) => {
+
+
+
+
+  return `/orders/${id}/voip-calls`
+}
+
+export const voipStart = async (id: string,
+    startVoipCallDto: StartVoipCallDto, options?: Parameters<typeof httpClient>[1]): Promise<VoipCall> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return httpClient<VoipCall>(getVoipStartUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(startVoipCallDto)
+  }
+);}
+
+
+
+
+
+export const getVoipStartMutationKey = () => ['voipStart'] as const;
+
+export const getVoipStartMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof voipStart>>, TError,VoipStartMutationVariables, TContext>, request?: SecondParameter<typeof httpClient>}
+): UseMutationOptions<Awaited<ReturnType<typeof voipStart>>, TError,VoipStartMutationVariables, TContext> => {
+
+const mutationKey = getVoipStartMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof voipStart>>, VoipStartMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  voipStart(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type VoipStartMutationResult = NonNullable<Awaited<ReturnType<typeof voipStart>>>
+    export type VoipStartMutationBody = BodyType<StartVoipCallDto>
+    export type VoipStartMutationError = ErrorType<unknown>
+    export type VoipStartMutationVariables = {id: string;data: BodyType<StartVoipCallDto>}
+
+    export const useVoipStart = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof voipStart>>, TError,VoipStartMutationVariables, TContext>, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof voipStart>>,
+        TError,
+        VoipStartMutationVariables,
+        TContext
+      > => {
+      return useMutation(getVoipStartMutationOptions(options), queryClient);
+    }
+    export const getVoipIncomingUrl = () => {
+
+
+
+
+  return `/calls/incoming`
+}
+
+export const voipIncoming = async ( options?: Parameters<typeof httpClient>[1]): Promise<VoipCallListDto> => {
+
+  return httpClient<VoipCallListDto>(getVoipIncomingUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getVoipIncomingQueryKey = () => {
+    return [
+    `/calls/incoming`
+    ] as const;
+    }
+
+
+export const getVoipIncomingQueryOptions = <TData = Awaited<ReturnType<typeof voipIncoming>>, TError = ErrorType<VoipCallListDto>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof voipIncoming>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getVoipIncomingQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof voipIncoming>>> = ({ signal }) => voipIncoming({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof voipIncoming>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type VoipIncomingQueryResult = NonNullable<Awaited<ReturnType<typeof voipIncoming>>>
+export type VoipIncomingQueryError = ErrorType<VoipCallListDto>
+
+
+export function useVoipIncoming<TData = Awaited<ReturnType<typeof voipIncoming>>, TError = ErrorType<VoipCallListDto>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof voipIncoming>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof voipIncoming>>,
+          TError,
+          Awaited<ReturnType<typeof voipIncoming>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useVoipIncoming<TData = Awaited<ReturnType<typeof voipIncoming>>, TError = ErrorType<VoipCallListDto>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof voipIncoming>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof voipIncoming>>,
+          TError,
+          Awaited<ReturnType<typeof voipIncoming>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useVoipIncoming<TData = Awaited<ReturnType<typeof voipIncoming>>, TError = ErrorType<VoipCallListDto>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof voipIncoming>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+
+export function useVoipIncoming<TData = Awaited<ReturnType<typeof voipIncoming>>, TError = ErrorType<VoipCallListDto>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof voipIncoming>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getVoipIncomingQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getVoipGetUrl = (id: string,) => {
+
+
+
+
+  return `/calls/${id}`
+}
+
+export const voipGet = async (id: string, options?: Parameters<typeof httpClient>[1]): Promise<VoipCall> => {
+
+  return httpClient<VoipCall>(getVoipGetUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getVoipGetQueryKey = (id: string,) => {
+    return [
+    `/calls/${id}`
+    ] as const;
+    }
+
+
+export const getVoipGetQueryOptions = <TData = Awaited<ReturnType<typeof voipGet>>, TError = ErrorType<VoipCall>>(id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof voipGet>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getVoipGetQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof voipGet>>> = ({ signal }) => voipGet(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof voipGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type VoipGetQueryResult = NonNullable<Awaited<ReturnType<typeof voipGet>>>
+export type VoipGetQueryError = ErrorType<VoipCall>
+
+
+export function useVoipGet<TData = Awaited<ReturnType<typeof voipGet>>, TError = ErrorType<VoipCall>>(
+ id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof voipGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof voipGet>>,
+          TError,
+          Awaited<ReturnType<typeof voipGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useVoipGet<TData = Awaited<ReturnType<typeof voipGet>>, TError = ErrorType<VoipCall>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof voipGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof voipGet>>,
+          TError,
+          Awaited<ReturnType<typeof voipGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useVoipGet<TData = Awaited<ReturnType<typeof voipGet>>, TError = ErrorType<VoipCall>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof voipGet>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+
+export function useVoipGet<TData = Awaited<ReturnType<typeof voipGet>>, TError = ErrorType<VoipCall>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof voipGet>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getVoipGetQueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getVoipOfferUrl = (id: string,) => {
+
+
+
+
+  return `/calls/${id}/offer`
+}
+
+export const voipOffer = async (id: string,
+    sdpDto: SdpDto, options?: Parameters<typeof httpClient>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return httpClient<void>(getVoipOfferUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(sdpDto)
+  }
+);}
+
+
+
+
+
+export const getVoipOfferMutationKey = () => ['voipOffer'] as const;
+
+export const getVoipOfferMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof voipOffer>>, TError,VoipOfferMutationVariables, TContext>, request?: SecondParameter<typeof httpClient>}
+): UseMutationOptions<Awaited<ReturnType<typeof voipOffer>>, TError,VoipOfferMutationVariables, TContext> => {
+
+const mutationKey = getVoipOfferMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof voipOffer>>, VoipOfferMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  voipOffer(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type VoipOfferMutationResult = NonNullable<Awaited<ReturnType<typeof voipOffer>>>
+    export type VoipOfferMutationBody = BodyType<SdpDto>
+    export type VoipOfferMutationError = ErrorType<unknown>
+    export type VoipOfferMutationVariables = {id: string;data: BodyType<SdpDto>}
+
+    export const useVoipOffer = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof voipOffer>>, TError,VoipOfferMutationVariables, TContext>, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof voipOffer>>,
+        TError,
+        VoipOfferMutationVariables,
+        TContext
+      > => {
+      return useMutation(getVoipOfferMutationOptions(options), queryClient);
+    }
+    export const getVoipAnswerUrl = (id: string,) => {
+
+
+
+
+  return `/calls/${id}/answer`
+}
+
+export const voipAnswer = async (id: string,
+    sdpDto: SdpDto, options?: Parameters<typeof httpClient>[1]): Promise<VoipCall> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return httpClient<VoipCall>(getVoipAnswerUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(sdpDto)
+  }
+);}
+
+
+
+
+
+export const getVoipAnswerMutationKey = () => ['voipAnswer'] as const;
+
+export const getVoipAnswerMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof voipAnswer>>, TError,VoipAnswerMutationVariables, TContext>, request?: SecondParameter<typeof httpClient>}
+): UseMutationOptions<Awaited<ReturnType<typeof voipAnswer>>, TError,VoipAnswerMutationVariables, TContext> => {
+
+const mutationKey = getVoipAnswerMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof voipAnswer>>, VoipAnswerMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  voipAnswer(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type VoipAnswerMutationResult = NonNullable<Awaited<ReturnType<typeof voipAnswer>>>
+    export type VoipAnswerMutationBody = BodyType<SdpDto>
+    export type VoipAnswerMutationError = ErrorType<unknown>
+    export type VoipAnswerMutationVariables = {id: string;data: BodyType<SdpDto>}
+
+    export const useVoipAnswer = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof voipAnswer>>, TError,VoipAnswerMutationVariables, TContext>, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof voipAnswer>>,
+        TError,
+        VoipAnswerMutationVariables,
+        TContext
+      > => {
+      return useMutation(getVoipAnswerMutationOptions(options), queryClient);
+    }
+    export const getVoipDeclineUrl = (id: string,) => {
+
+
+
+
+  return `/calls/${id}/decline`
+}
+
+export const voipDecline = async (id: string, options?: Parameters<typeof httpClient>[1]): Promise<void> => {
+
+  return httpClient<void>(getVoipDeclineUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getVoipDeclineMutationKey = () => ['voipDecline'] as const;
+
+export const getVoipDeclineMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof voipDecline>>, TError,VoipDeclineMutationVariables, TContext>, request?: SecondParameter<typeof httpClient>}
+): UseMutationOptions<Awaited<ReturnType<typeof voipDecline>>, TError,VoipDeclineMutationVariables, TContext> => {
+
+const mutationKey = getVoipDeclineMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof voipDecline>>, VoipDeclineMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  voipDecline(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type VoipDeclineMutationResult = NonNullable<Awaited<ReturnType<typeof voipDecline>>>
+
+    export type VoipDeclineMutationError = ErrorType<unknown>
+    export type VoipDeclineMutationVariables = {id: string}
+
+    export const useVoipDecline = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof voipDecline>>, TError,VoipDeclineMutationVariables, TContext>, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof voipDecline>>,
+        TError,
+        VoipDeclineMutationVariables,
+        TContext
+      > => {
+      return useMutation(getVoipDeclineMutationOptions(options), queryClient);
+    }
+    export const getVoipEndUrl = (id: string,) => {
+
+
+
+
+  return `/calls/${id}/end`
+}
+
+export const voipEnd = async (id: string,
+    endCallDto: EndCallDto, options?: Parameters<typeof httpClient>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return httpClient<void>(getVoipEndUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(endCallDto)
+  }
+);}
+
+
+
+
+
+export const getVoipEndMutationKey = () => ['voipEnd'] as const;
+
+export const getVoipEndMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof voipEnd>>, TError,VoipEndMutationVariables, TContext>, request?: SecondParameter<typeof httpClient>}
+): UseMutationOptions<Awaited<ReturnType<typeof voipEnd>>, TError,VoipEndMutationVariables, TContext> => {
+
+const mutationKey = getVoipEndMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof voipEnd>>, VoipEndMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  voipEnd(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type VoipEndMutationResult = NonNullable<Awaited<ReturnType<typeof voipEnd>>>
+    export type VoipEndMutationBody = BodyType<EndCallDto>
+    export type VoipEndMutationError = ErrorType<unknown>
+    export type VoipEndMutationVariables = {id: string;data: BodyType<EndCallDto>}
+
+    export const useVoipEnd = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof voipEnd>>, TError,VoipEndMutationVariables, TContext>, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof voipEnd>>,
+        TError,
+        VoipEndMutationVariables,
+        TContext
+      > => {
+      return useMutation(getVoipEndMutationOptions(options), queryClient);
     }

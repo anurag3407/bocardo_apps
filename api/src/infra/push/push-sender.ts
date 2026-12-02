@@ -1,4 +1,4 @@
-export type PushChannel = 'orders' | 'offers' | 'updates';
+export type PushChannel = 'orders' | 'offers' | 'updates' | 'calls';
 
 export interface PushMessage {
   title: string;
@@ -7,6 +7,8 @@ export interface PushMessage {
   data?: Record<string, string>;
   /** Android channel. `orders`/`offers` ring loudly on the restaurant & rider apps. */
   channel?: PushChannel;
+  /** Seconds after which an undelivered push is pointless (an incoming call: ~30 s). */
+  ttlSeconds?: number;
 }
 
 export interface PushSender {

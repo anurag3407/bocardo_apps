@@ -16,7 +16,7 @@ import {
 } from '@/core/api/generated/rider/rider';
 import { useSession } from '@/core/auth/session-store';
 import { startCall } from '@/core/calls/start-call';
-import { currentPosition, navigationUrl } from '@/core/location/background-tracking';
+import { currentPosition, navigationFallbackUrl, navigationUrl } from '@/core/location/background-tracking';
 import {
   captureDoorstepPhoto,
   clearDoorstepDraft,
@@ -192,7 +192,7 @@ export function TripPanel({ order: o }: { order: RiderOrder }) {
             <Text variant="label" style={{ flex: 1 }}>{o.customerNote}</Text>
           </Row>
         ) : null}
-        <Button title="Navigate" icon="navigate" kind="secondary" onPress={() => Linking.openURL(navigationUrl(target.lat, target.lng))} />
+        <Button title="Navigate" icon="navigate" kind="secondary" onPress={() => Linking.openURL(navigationUrl(target.lat, target.lng)).catch(() => Linking.openURL(navigationFallbackUrl(target.lat, target.lng)))} />
       </Card>
 
       {o.dispatchStatus === 'ASSIGNED' ? <Button title="Arrived at restaurant" icon="flag" size="lg" loading={busy} onPress={() => run(() => ridersArrivedRestaurant(o.id, idem()))} /> : null}

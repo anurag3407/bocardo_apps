@@ -26,9 +26,21 @@ interface ComputeRouteMatrixElement {
 }
 
 /**
- * Google Maps Routes API provider with support for TWO_WHEELER routing (essential for
- * Indian food delivery fleets) and live traffic awareness.
- * Falls back to straight-line Haversine estimation on network errors or quota limits.
+ * Which Routes SKU the requests fall into. Google bills the most expensive feature used:
+ *  - essentials: DRIVE, traffic-unaware — the cheapest tier. Durations are scaled by
+ *    TWO_WHEELER_SPEEDUP because scooters beat cars through Indian city traffic.
+ *  - pro: DRIVE with live traffic (about 2× the price).
+ *  - enterprise: TWO_WHEELER with live traffic (the most expensive).
+ * Road distance (what delivery fees use) is the same in every tier.
+ */
+export type RoutingTier = 'essentials' | 'pro' | 'enterprise';
+
+/** Observed scooter vs car time over the same urban route; tune from real trip data. */
+export const TWO_WHEELER_SPEEDUP = 0.85;
+
+/**
+ * Google Maps Routes API provider. Falls back to straight-line estimates on errors, an open
+ * circuit or an exhausted daily budget, so maps spend can never take ordering down.
  */
 export class GoogleGeoProvider implements GeoProvider {
   private readonly logger = new Logger(GoogleGeoProvider.name);
@@ -38,7 +50,20 @@ export class GoogleGeoProvider implements GeoProvider {
   constructor(
     private readonly apiKey: string,
     private readonly budget?: MapsBudget,
+    private readonly tier: RoutingTier = 'essentials',
   ) {}
+
+  private get mode() {
+    return {
+      travelMode: this.tier === 'enterprise' ? 'TWO_WHEELER' : 'DRIVE',
+      routingPreference: this.tier === 'essentials' ? 'TRAFFIC_UNAWARE' : 'TRAFFIC_AWARE',
+    };
+  }
+
+  /** Car durations stand in for scooters below the enterprise tier. */
+  private scale(durationS: number) {
+    return this.tier === 'enterprise' ? durationS : Math.round(durationS * TWO_WHEELER_SPEEDUP);
+  }
 
   private async mayCall(elements: number): Promise<boolean> {
     if (this.breaker.open) return false;
@@ -58,15 +83,14 @@ export class GoogleGeoProvider implements GeoProvider {
         body: JSON.stringify({
           origin: { location: { latLng: { latitude: from.lat, longitude: from.lng } } },
           destination: { location: { latLng: { latitude: to.lat, longitude: to.lng } } },
-          travelMode: 'TWO_WHEELER',
-          routingPreference: 'TRAFFIC_AWARE',
+          ...this.mode,
         }),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
 
       if (!res.ok) {
         // Fall back to DRIVE if TWO_WHEELER is unavailable in the region
-        if (res.status === 400) {
+        if (res.status === 400 && this.tier === 'enterprise') {
           return this.routeDriveFallback(from, to);
         }
         throw new Error(`google routes api HTTP ${res.status}`);
@@ -82,7 +106,7 @@ export class GoogleGeoProvider implements GeoProvider {
       this.breaker.success();
       return {
         distanceM: Math.round(best.distanceMeters ?? 0),
-        durationS: parseProtobufDuration(best.duration),
+        durationS: this.scale(parseProtobufDuration(best.duration)),
       };
     } catch (err) {
       this.breaker.failure();
@@ -129,8 +153,7 @@ export class GoogleGeoProvider implements GeoProvider {
               },
             },
           ],
-          travelMode: 'TWO_WHEELER',
-          routingPreference: 'TRAFFIC_AWARE',
+          ...this.mode,
         }),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
@@ -145,7 +168,7 @@ export class GoogleGeoProvider implements GeoProvider {
         if (el.originIndex != null && el.duration && !el.status?.code) {
           resultMap.set(el.originIndex, {
             distanceM: Math.round(el.distanceMeters ?? 0),
-            durationS: parseProtobufDuration(el.duration),
+            durationS: this.scale(parseProtobufDuration(el.duration)),
           });
         }
       }
@@ -188,7 +211,7 @@ export class GoogleGeoProvider implements GeoProvider {
       this.breaker.success();
       return {
         distanceM: Math.round(best.distanceMeters ?? 0),
-        durationS: parseProtobufDuration(best.duration),
+        durationS: Math.round(parseProtobufDuration(best.duration) * TWO_WHEELER_SPEEDUP),
       };
     } catch (err) {
       // a rejected API key also surfaces as HTTP 400, so this path must be visible

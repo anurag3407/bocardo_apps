@@ -4,14 +4,13 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { Badge, Button, Card, DataTable, ErrorNote, Input, Modal, PageHeader, PromptModal } from '@/components/ui';
 import { adminOpsCancel, adminOpsReassign, adminOpsRefund, useAdminOpsOrder } from '@/core/api/generated/admin/admin';
-import { can } from '@/core/auth/claims';
-import { useAdmin } from '@/core/auth/use-admin';
-import { MapView } from '@/features/common/mapbox-map';
+import { useAccess } from '@/core/auth/use-access';
+import { MapView } from '@/features/common/map-view';
 import { idempotency, useAction } from '@/features/common/use-action';
 import { formatDateTime, formatPaise, humanize, statusTone } from '@/lib/format';
 
 export function OrderDetailView({ id }: { id: string }) {
-  const { role } = useAdmin();
+  const { can } = useAccess();
   const order = useAdminOpsOrder(id, { query: { refetchInterval: 15_000 } });
   const cancel = useAction((reason: string) => adminOpsCancel(id, { reason }, idempotency()), {
     successMessage: 'Order cancelled',
@@ -44,12 +43,12 @@ export function OrderDetailView({ id }: { id: string }) {
         subtitle={`${formatDateTime(o.createdAt)} · ${o.restaurant.name}`}
         actions={
           <>
-            {reassignable && can(role, 'ops') ? (
+            {reassignable && can('orders.reassign') ? (
               <Button variant="secondary" loading={reassign.isPending} onClick={() => setReassignOpen(true)}>
                 Reassign rider
               </Button>
             ) : null}
-            {o.paymentMethod === 'online' && o.paymentStatus !== 'refunded' && can(role, 'support', 'finance') ? (
+            {o.paymentMethod === 'online' && o.paymentStatus !== 'refunded' && can('orders.refund') ? (
               <Button
                 variant="ghost"
                 loading={refund.isPending}
@@ -62,7 +61,7 @@ export function OrderDetailView({ id }: { id: string }) {
                 Refund
               </Button>
             ) : null}
-            {cancellable && can(role, 'ops', 'support') ? (
+            {cancellable && can('orders.cancel') ? (
               <Button variant="danger" loading={cancel.isPending} onClick={() => setCancelOpen(true)}>
                 Cancel order
               </Button>

@@ -1,7 +1,8 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 import { AppError } from '../../common/errors/app-error';
 import { DB, type Db } from '../../infra/database/database';
+import { RealtimePublisher, topics } from '../../infra/realtime/realtime-publisher';
 import { StorageService } from '../../infra/storage/storage.service';
 import { CatalogCache } from '../catalog/catalog.cache';
 import { MenuRepository } from '../catalog/menu.repository';
@@ -30,6 +31,8 @@ const slugify = (s: string) =>
 
 @Injectable()
 export class PartnerRestaurantService {
+  private readonly logger = new Logger(PartnerRestaurantService.name);
+
   constructor(
     @Inject(DB) private readonly db: Db,
     private readonly zones: ZonesService,
@@ -37,7 +40,19 @@ export class PartnerRestaurantService {
     private readonly menus: MenuRepository,
     private readonly cache: CatalogCache,
     private readonly storage: StorageService,
+    private readonly realtime: RealtimePublisher,
   ) {}
+
+  /** Lights up the console's approvals inbox; best effort, the inbox also refreshes on its own. */
+  private async notifyAdmins(cityId: string, id: string, name: string, resubmitted: boolean) {
+    const payload = { kind: 'restaurant', id, name, resubmitted, at: new Date().toISOString() };
+    await this.realtime
+      .publish(
+        { topic: topics.adminOps(cityId), event: 'application_submitted', payload },
+        { topic: topics.adminApprovals, event: 'application_submitted', payload },
+      )
+      .catch((err: Error) => this.logger.warn(`approval notify failed: ${err.message}`));
+  }
 
   async apply(userId: string, input: RestaurantApplyDto): Promise<PartnerRestaurantDto> {
     const zone = await this.zones.locate(input.lat, input.lng);
@@ -105,6 +120,7 @@ export class PartnerRestaurantService {
           avg_prep_minutes: input.avgPrepMinutes ?? 20,
           status: 'pending',
           rejection_reason: null,
+          submitted_at: new Date(),
         })
         .returning('id')
         .executeTakeFirstOrThrow();
@@ -126,6 +142,7 @@ export class PartnerRestaurantService {
       await this.users.addRole(userId, 'restaurant', tx);
       return r.id;
     });
+    await this.notifyAdmins(zone.city_id, id, input.name, false);
     return this.get(userId, id);
   }
 
@@ -202,10 +219,12 @@ export class PartnerRestaurantService {
         ...(input.avgPrepMinutes !== undefined && { avg_prep_minutes: input.avgPrepMinutes }),
         status: 'pending',
         rejection_reason: null,
+        submitted_at: new Date(),
       })
       .where('id', '=', restaurantId)
       .execute();
 
+    await this.notifyAdmins(cityId, restaurantId, input.name ?? r.name, true);
     return this.get(userId, restaurantId);
   }
 

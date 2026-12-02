@@ -32,7 +32,7 @@ export function AuditView() {
   });
 
   return (
-    <RoleGate allowed={['finance']}>
+    <RoleGate permission="audit.view">
       <PageHeader
         title="Audit log"
         subtitle="Every privileged change, who made it and what changed (click a row to inspect)"

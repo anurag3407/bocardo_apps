@@ -2,7 +2,7 @@ import { Image } from 'expo-image';
 import { StyleSheet, View } from 'react-native';
 import type { RestaurantCard as Restaurant } from '@/core/api/generated/model';
 import { formatDistance, formatPaise } from '@/lib/format';
-import { Badge, Card, Icon, radius, RatingBadge, Row, spacing, Text, useTheme } from '@/ui';
+import { Badge, Card, Gradient, Icon, radius, RatingBadge, Row, spacing, Text, useTheme } from '@/ui';
 
 const CLOSED_LABEL: Record<string, string> = {
   OUTSIDE_HOURS: 'Closed now',
@@ -37,6 +37,7 @@ export function RestaurantCard({ restaurant: r, onPress, compact }: { restaurant
     <Card padded={false} onPress={onPress} accessibilityLabel={`${r.name}, ${r.cuisines.join(', ')}`}>
       <View>
         <Cover uri={r.coverImageUrl} style={styles.cover} />
+        <Gradient name="scrim" vertical style={styles.scrim} />
         {r.isVegOnly ? <View style={styles.topLeft}><Badge label="Pure veg" tone="lime" icon="leaf" /></View> : null}
         <View style={[styles.eta, { backgroundColor: t.surfaceRaised }]}>
           <Icon name="time" size={13} color={t.successText} />
@@ -76,7 +77,8 @@ function Cover({ uri, style }: { uri: string | null; style: object }) {
 }
 
 const styles = StyleSheet.create({
-  cover: { height: 180, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg },
+  cover: { height: 188, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg },
+  scrim: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 80 },
   topLeft: { position: 'absolute', top: spacing.md, left: spacing.md },
   eta: { position: 'absolute', bottom: spacing.md, left: spacing.md, flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: radius.pill, paddingHorizontal: spacing.sm, paddingVertical: 4 },
   closed: { alignItems: 'center', justifyContent: 'center', borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg },

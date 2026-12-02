@@ -21,7 +21,7 @@ export function PayoutsView() {
   );
 
   return (
-    <RoleGate allowed={['finance']}>
+    <RoleGate permission="payouts.view">
       <PageHeader
         title="Payouts"
         subtitle="Settles restaurant and rider ledger balances. Execute transfers via Razorpay Route / RazorpayX, then mark paid."

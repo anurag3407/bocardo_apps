@@ -15,9 +15,23 @@ import { useCart } from '@/features/cart/cart-store';
 import { verifyPaymentWithRetry } from '@/features/cart/verify-payment';
 import * as Crypto from 'expo-crypto';
 import { formatPaise, formatTime, minutesUntil } from '@/lib/format';
-import { Badge, Button, Card, Divider, ErrorState, Icon, IconBadge, IconButton, ListItem, Loading, radius, RatingBadge, Row, Screen, spacing, Text, useTheme, VegMark, type IconName } from '@/ui';
+import { Badge, Button, Card, Divider, ErrorState, Gradient, Icon, IconBadge, IconButton, ListItem, Loading, radius, RatingBadge, Row, Screen, spacing, Text, useTheme, VegMark, type IconName } from '@/ui';
 import { RateOrder } from './RateOrder';
 import { ACTIVE_STATUSES, statusHeadline } from './status-copy';
+
+const TRACK_LABELS = ['Placed', 'Preparing', 'On the way', 'Delivered'];
+const TRACK_STEP: Record<string, number> = { PLACED: 0, ACCEPTED: 1, READY: 1, PICKED_UP: 2, DELIVERED: 3 };
+
+/** Status hero: brand gradient while in flight, lime when delivered, soft red when it failed. */
+function HeroSurface({ failed, delivered, children }: { failed: boolean; delivered: boolean; children: React.ReactNode }) {
+  const t = useTheme();
+  if (failed) return <View style={[styles.hero, { backgroundColor: t.dangerSoft }]}>{children}</View>;
+  return (
+    <Gradient name={delivered ? 'fresh' : 'hero'} style={styles.hero}>
+      {children}
+    </Gradient>
+  );
+}
 
 const CANCEL_REASONS = ['Ordered by mistake', 'Want to change items', 'Taking too long', 'Other'];
 
@@ -105,19 +119,27 @@ export function OrderScreen() {
     ]);
 
   const failed = ['CANCELLED', 'REJECTED', 'UNDELIVERED', 'PAYMENT_FAILED'].includes(o.status);
-  const heroBg = failed ? t.dangerSoft : o.status === 'DELIVERED' ? t.limeSoft : t.sky;
+  const delivered = o.status === 'DELIVERED';
+  const heroFg = failed || delivered ? t.ink : '#FFFFFF';
+  const step = TRACK_STEP[o.status] ?? -1;
+  // dashed guide: restaurant → rider (if moving) → you. Drawn locally, no Directions API call.
+  const route = [
+    { lat: o.restaurant.lat, lng: o.restaurant.lng },
+    ...(riderPos && o.status === 'PICKED_UP' ? [riderPos] : []),
+    { lat: o.deliveryAddress.lat, lng: o.deliveryAddress.lng },
+  ];
   const heroIcon: IconName = failed ? 'close-circle' : o.status === 'DELIVERED' ? 'checkmark-circle' : o.status === 'PICKED_UP' ? 'bicycle' : o.status === 'PAYMENT_PENDING' ? 'card' : 'restaurant';
 
   return (
     <Screen scroll tone="surface" edges={['bottom']} refreshing={order.isRefetching} onRefresh={() => order.refetch()} contentStyle={{ gap: spacing.md }}>
       <Stack.Screen options={{ title: `Order #${o.shortCode}` }} />
-      <View style={[styles.hero, { backgroundColor: heroBg }]}>
+      <HeroSurface failed={failed} delivered={delivered}>
         <Row gap={spacing.md} style={{ alignItems: 'flex-start' }}>
           <View style={{ flex: 1, gap: spacing.xs }}>
-            <Text variant="title" color={t.ink}>{headline.title}</Text>
-            <Text color={t.ink} style={{ opacity: 0.75 }}>{headline.subtitle}</Text>
+            <Text variant="title" color={heroFg}>{headline.title}</Text>
+            <Text color={heroFg} style={{ opacity: 0.85 }}>{headline.subtitle}</Text>
           </View>
-          <IconBadge name={heroIcon} size={48} background={t.surfaceRaised} color={failed ? t.dangerText : t.ink} />
+          <IconBadge name={heroIcon} size={52} background={failed || delivered ? t.surfaceRaised : 'rgba(255,255,255,0.22)'} color={failed ? t.dangerText : heroFg} />
         </Row>
         {active && eta !== null && o.status !== 'PAYMENT_PENDING' ? (
           <View style={[styles.eta, { backgroundColor: t.surfaceRaised }]}>
@@ -125,11 +147,21 @@ export function OrderScreen() {
             <Text variant="subheading">Arriving in <Text variant="subheading" style={{ fontWeight: '800' }}>{eta} min</Text></Text>
           </View>
         ) : null}
-      </View>
+        {step >= 0 ? (
+          <View style={styles.track} accessibilityLabel={`Step ${step + 1} of ${TRACK_LABELS.length}: ${TRACK_LABELS[step]}`}>
+            {TRACK_LABELS.map((label, i) => (
+              <View key={label} style={{ flex: 1, gap: 6 }}>
+                <View style={[styles.trackBar, { backgroundColor: i <= step ? (delivered ? t.success : t.sun) : 'rgba(255,255,255,0.3)' }]} />
+                <Text variant="caption" color={heroFg} style={{ fontSize: 11, fontWeight: i === step ? '800' : '500', opacity: i <= step ? 1 : 0.7 }} numberOfLines={1}>{label}</Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
+      </HeroSurface>
 
       {active && o.status !== 'PAYMENT_PENDING' ? (
         <View style={styles.map}>
-          <DeliveryMap markers={markers} fitToMarkers height={240} />
+          <DeliveryMap markers={markers} route={route} fitToMarkers height={260} />
         </View>
       ) : null}
 
@@ -191,6 +223,9 @@ export function OrderScreen() {
             <Text variant="heading">{o.restaurant.name}</Text>
             <Text variant="caption" muted>Order #{o.shortCode}</Text>
           </View>
+          {['PLACED', 'ACCEPTED', 'READY', 'PICKED_UP'].includes(o.status) ? (
+            <IconButton name="call-outline" label="Call restaurant" onPress={() => void startCall(id, 'restaurant')} background={t.brandSoft} color={t.brandText} size={40} />
+          ) : null}
         </Row>
         <Divider />
         {o.items.map((i, idx) => (
@@ -257,7 +292,9 @@ export function OrderScreen() {
 }
 
 const styles = StyleSheet.create({
-  hero: { borderRadius: radius.lg, padding: spacing.lg, gap: spacing.lg },
+  hero: { borderRadius: radius.xl, padding: spacing.lg, gap: spacing.lg, overflow: 'hidden' },
+  track: { flexDirection: 'row', gap: spacing.sm },
+  trackBar: { height: 5, borderRadius: 3 },
   eta: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderRadius: radius.md, paddingHorizontal: spacing.md, paddingVertical: spacing.md },
   map: { borderRadius: radius.lg, overflow: 'hidden' },
   otp: { flexDirection: 'row', gap: 6 },

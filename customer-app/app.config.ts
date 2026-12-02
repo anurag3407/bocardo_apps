@@ -35,7 +35,7 @@ export default ({ config }: ConfigContext): ExpoConfig =>
     // App Attest for Firebase App Check (OTP abuse protection)
     entitlements: { 'com.apple.developer.devicecheck.appattest-environment': 'production' },
     infoPlist: {
-      UIBackgroundModes: ['remote-notification'],
+      UIBackgroundModes: ['remote-notification', 'audio'],
       ITSAppUsesNonExemptEncryption: false,
       NSLocationWhenInUseUsageDescription: 'Bocardo uses your location to discover nearby restaurants and deliver food to your address.',
     },
@@ -114,6 +114,7 @@ export default ({ config }: ConfigContext): ExpoConfig =>
   },
   android: {
     package: 'app.bocardo.customer',
+    config: { googleMaps: { apiKey: process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY ?? '' } },
     versionCode: 8,
     ...(existsSync(androidFirebase) ? { googleServicesFile: androidFirebase } : {}),
     // keeps the Supabase session (SQLite) out of adb / cloud backups
@@ -124,13 +125,14 @@ export default ({ config }: ConfigContext): ExpoConfig =>
       backgroundImage: './assets/images/android-icon-background.png',
       monochromeImage: './assets/images/android-icon-monochrome.png',
     },
-    permissions: ['ACCESS_COARSE_LOCATION', 'ACCESS_FINE_LOCATION', 'POST_NOTIFICATIONS', 'VIBRATE'],
+    permissions: ['ACCESS_COARSE_LOCATION', 'ACCESS_FINE_LOCATION', 'POST_NOTIFICATIONS', 'VIBRATE', 'RECORD_AUDIO', 'MODIFY_AUDIO_SETTINGS'],
     blockedPermissions: [
       'android.permission.SYSTEM_ALERT_WINDOW',
       'android.permission.READ_EXTERNAL_STORAGE',
       'android.permission.WRITE_EXTERNAL_STORAGE',
       'android.permission.ACCESS_BACKGROUND_LOCATION',
-      'android.permission.RECORD_AUDIO',
+      // calls are audio-only; the WebRTC plugin would otherwise request the camera
+      'android.permission.CAMERA',
     ],
   },
   plugins: [
@@ -140,6 +142,7 @@ export default ({ config }: ConfigContext): ExpoConfig =>
     ['expo-location', { locationWhenInUsePermission: 'Bocardo uses your location to show restaurants that deliver to you.' }],
     // without a monochrome small icon Android renders the launcher icon as a white square
     ['expo-notifications', { color: '#0596D1', icon: './assets/images/android-icon-monochrome.png' }],
+    ['@config-plugins/react-native-webrtc', { microphonePermission: 'Bocardo uses the microphone for in-app calls with your delivery partner and the restaurant. Your number is never shared.' }],
     '@react-native-firebase/app',
     '@react-native-firebase/auth',
     '@react-native-firebase/messaging',
@@ -157,13 +160,12 @@ export default ({ config }: ConfigContext): ExpoConfig =>
             '-keep class com.razorpay.** { *; }',
             '-optimizations !method/inlining/',
             '-keepclasseswithmembers class * { public void onPaymentCheck(...); public void onPaymentSuccess(...); public void onPaymentError(...); }',
-            '-keep class com.mapbox.** { *; }',
-            '-dontwarn com.mapbox.**',
+            '-keep class org.webrtc.** { *; }',
+            '-dontwarn org.webrtc.**',
           ].join('\n'),
         },
       },
     ],
-    '@rnmapbox/maps',
     [
       '@mozzius/expo-dynamic-app-icon',
       {
@@ -222,7 +224,7 @@ function wrapReleaseSigning(cfg: ExpoConfig): ExpoConfig {
 function assertReleaseEnv() {
   const profile = process.env.EAS_BUILD_PROFILE;
   if (!profile || profile === 'development') return;
-  const missing = ['EXPO_PUBLIC_API_URL', 'EXPO_PUBLIC_SUPABASE_URL', 'EXPO_PUBLIC_SUPABASE_ANON_KEY', 'EXPO_PUBLIC_MAPBOX_TOKEN'].filter(
+  const missing = ['EXPO_PUBLIC_API_URL', 'EXPO_PUBLIC_SUPABASE_URL', 'EXPO_PUBLIC_SUPABASE_ANON_KEY', 'EXPO_PUBLIC_GOOGLE_MAPS_API_KEY'].filter(
     (name) => !process.env[name],
   );
   if (missing.length) throw new Error(`[${profile}] missing build env: ${missing.join(', ')} (set them in eas.json or EAS env)`);

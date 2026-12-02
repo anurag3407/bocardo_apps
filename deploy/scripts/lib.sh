@@ -25,6 +25,7 @@ CADDY_CONTAINER="bocardo-caddy"
 API_COMPOSE="$REPO_ROOT/deploy/compose/api.compose.yml"
 ADMIN_COMPOSE="$REPO_ROOT/deploy/compose/admin.compose.yml"
 EDGE_COMPOSE="$REPO_ROOT/deploy/compose/edge.compose.yml"
+TURN_COMPOSE="$REPO_ROOT/deploy/compose/turn.compose.yml"
 CADDY_TEMPLATE="$REPO_ROOT/deploy/caddy/Caddyfile"
 
 log() { printf '%s  %s\n' "$(date -u +%H:%M:%S)" "$*"; }

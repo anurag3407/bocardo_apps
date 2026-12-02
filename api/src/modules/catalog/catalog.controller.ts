@@ -1,9 +1,12 @@
 import { Controller, Get, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { ZodResponse } from 'nestjs-zod';
-import { Public } from '../../common/auth/decorators';
+import type { AuthUser } from '../../common/auth/auth-user';
+import { MaybeUser, OptionalAuth, Public } from '../../common/auth/decorators';
 import { RateLimit } from '../../common/rate-limit/rate-limit.guard';
 import {
+  HomeFeedDto,
+  HomeFeedQueryDto,
   NearbyQueryDto,
   RestaurantDetailDto,
   RestaurantDetailQueryDto,
@@ -12,11 +15,25 @@ import {
   SearchResultDto,
 } from './catalog.dto';
 import { CatalogService } from './catalog.service';
+import { HomeFeedService } from './home-feed.service';
 
 @ApiTags('catalog')
 @Controller()
 export class CatalogController {
-  constructor(private readonly catalog: CatalogService) {}
+  constructor(
+    private readonly catalog: CatalogService,
+    private readonly home: HomeFeedService,
+  ) {}
+
+  /** Recommendation rows for the home screen; personalised when the caller is signed in. */
+  @Public()
+  @OptionalAuth()
+  @Get('home-feed')
+  @RateLimit(60, 60)
+  @ZodResponse({ type: HomeFeedDto })
+  homeFeed(@Query() q: HomeFeedQueryDto, @MaybeUser() user?: AuthUser) {
+    return this.home.feed(q.lat, q.lng, user?.id);
+  }
 
   @Public()
   @Get('restaurants')

@@ -30,7 +30,7 @@ export function UsersView() {
   }, [users.data?.items, roleFilter]);
 
   return (
-    <RoleGate allowed={['ops', 'support']}>
+    <RoleGate permission="customers.view">
       <PageHeader
         title="Customers & accounts"
         actions={

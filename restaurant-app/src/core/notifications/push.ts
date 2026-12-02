@@ -16,6 +16,8 @@ import { env } from '../config/env';
 
 export type PushData = {
   type?: string;
+  callId?: string;
+  callerName?: string;
   orderId?: string;
   offerId?: string;
   status?: string;
@@ -33,14 +35,27 @@ Notifications.setNotificationHandler({
 });
 
 try {
-  setBackgroundMessageHandler(getMessaging(), async () => undefined);
+  // Calls arrive as data-only, high-priority pushes so they ring even when the app is killed:
+  // show a call-style notification with Answer / Decline here (headless JS).
+  setBackgroundMessageHandler(getMessaging(), async (message) => {
+    const data = (message.data ?? {}) as Record<string, string>;
+    if (data.type === 'call') await showCallNotification(data);
+  });
 } catch {
   // Native Firebase messaging may not be active in non-native/test environments.
 }
 
 /** Android channels must exist before the permission prompt on Android 13+. */
 export async function ensureChannels() {
+  await ensureCallCategory().catch(() => undefined);
   if (Platform.OS !== 'android') return;
+  await Notifications.setNotificationChannelAsync('calls', {
+    name: 'Calls',
+    importance: AndroidImportance.MAX,
+    vibrationPattern: [0, 800, 600, 800, 600, 800],
+    lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
+    bypassDnd: true,
+  });
   await Notifications.setNotificationChannelAsync('updates', {
     name: 'Order updates',
     importance: AndroidImportance.HIGH,
@@ -58,6 +73,32 @@ export async function ensureChannels() {
     importance: AndroidImportance.MAX,
     sound: 'order_ring.wav',
     vibrationPattern: [0, 500, 300, 500],
+  });
+}
+
+/** "Answer" opens the app straight into the call; "Decline" works from the shade. */
+async function ensureCallCategory() {
+  await Notifications.setNotificationCategoryAsync('incoming_call', [
+    { identifier: 'answer', buttonTitle: 'Answer', options: { opensAppToForeground: true } },
+    { identifier: 'decline', buttonTitle: 'Decline', options: { opensAppToForeground: false, isDestructive: true } },
+  ]);
+}
+
+export async function showCallNotification(data: Record<string, string>) {
+  if (!data.callId) return;
+  await ensureChannels();
+  await Notifications.scheduleNotificationAsync({
+    identifier: `call-${data.callId}`,
+    content: {
+      title: data.callerName || data.title || 'Incoming call',
+      body: data.body || 'Incoming Bocardo call',
+      data,
+      categoryIdentifier: 'incoming_call',
+      sticky: true,
+      priority: Notifications.AndroidNotificationPriority.MAX,
+      sound: 'default',
+    },
+    trigger: Platform.OS === 'android' ? { channelId: 'calls' } : null,
   });
 }
 
@@ -103,6 +144,8 @@ export async function enablePush(onForegroundMessage?: (data: PushData) => void)
     const rawData = (message.data ?? {}) as Record<string, string>;
     const data = rawData as PushData;
     onForegroundMessage?.(data);
+    // in the foreground the call screen itself rings — no notification needed
+    if (data.type === 'call') return;
     // FCM does not display notification payloads in the foreground — show it ourselves
     if (message.notification) {
       const channelId =
@@ -141,7 +184,8 @@ export function onNotificationTap(handler: (data: PushData) => void): () => void
   let active = true;
   const seen = new Set<string>();
   const dispatch = (id: string | undefined, data: PushData | undefined) => {
-    if (!active || !data) return;
+    // call notifications are handled by the call layer (Answer/Decline), not deep links
+    if (!active || !data || data.type === 'call') return;
     if (id) {
       if (seen.has(id)) return;
       seen.add(id);

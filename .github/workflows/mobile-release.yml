@@ -194,13 +194,13 @@ jobs:
           EXPO_PUBLIC_API_URL: ${{ vars.EXPO_PUBLIC_API_URL || 'https://api.bocardo.in' }}
           EXPO_PUBLIC_SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL }}
           EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
-          EXPO_PUBLIC_MAPBOX_TOKEN: ${{ vars.EXPO_PUBLIC_MAPBOX_TOKEN }}
+          EXPO_PUBLIC_GOOGLE_MAPS_API_KEY: ${{ vars.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY }}
           EXPO_PUBLIC_WEB_URL: ${{ vars.EXPO_PUBLIC_WEB_URL || 'https://bocardo.in' }}
           GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx3072m -XX:MaxMetaspaceSize=768m
         run: |
           test -n "$EXPO_PUBLIC_SUPABASE_URL" || { echo "::error::EXPO_PUBLIC_SUPABASE_URL repo variable is required"; exit 1; }
           test -n "$EXPO_PUBLIC_SUPABASE_ANON_KEY" || { echo "::error::EXPO_PUBLIC_SUPABASE_ANON_KEY repo variable is required"; exit 1; }
-          test -n "$EXPO_PUBLIC_MAPBOX_TOKEN" || { echo "::error::EXPO_PUBLIC_MAPBOX_TOKEN repo variable is required"; exit 1; }
+          test -n "$EXPO_PUBLIC_GOOGLE_MAPS_API_KEY" || { echo "::error::EXPO_PUBLIC_GOOGLE_MAPS_API_KEY repo variable is required (Android Maps SDK key)"; exit 1; }
           npx expo prebuild --platform android --non-interactive
           cd android
           chmod +x gradlew

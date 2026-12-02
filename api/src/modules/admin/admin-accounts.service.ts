@@ -1,6 +1,9 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { randomBytes } from 'node:crypto';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { sql } from 'kysely';
+import { forgetAdminRole } from '../../common/auth/auth.guard';
 import { AppError } from '../../common/errors/app-error';
+import { ENV, type Env } from '../../config/env';
 import { iso } from '../../common/http/schemas';
 import { DB, type Db } from '../../infra/database/database';
 import type { AdminRole, Restaurant } from '../../infra/database/db.types';
@@ -14,8 +17,11 @@ import type {
   AdminRestaurantsQueryDto,
   AdminRiderDto,
   AdminRidersQueryDto,
+  AdminAccountListDto,
   AdminUsersQueryDto,
   GrantAdminDto,
+  InviteAdminDto,
+  InviteAdminResultDto,
   RestaurantDocumentsDto,
   RestaurantStatusDto,
   RestaurantTermsDto,
@@ -25,8 +31,11 @@ import type {
 
 @Injectable()
 export class AdminAccountsService {
+  private readonly logger = new Logger(AdminAccountsService.name);
+
   constructor(
     @Inject(DB) private readonly db: Db,
+    @Inject(ENV) private readonly env: Env,
     private readonly audit: AuditService,
     private readonly outbox: OutboxService,
     private readonly pool: RiderPool,
@@ -338,15 +347,23 @@ export class AdminAccountsService {
         after: { reason },
       });
     });
+    forgetAdminRole(userId);
   }
 
   /** super_admin only: grant/revoke admin access by email or phone. */
   async grantAdmin(actorId: string, input: GrantAdminDto) {
-    if (!input.email && !input.phone)
-      throw AppError.badRequest('IDENTIFIER_REQUIRED', 'Provide an email or phone');
+    if (!input.userId && !input.email && !input.phone)
+      throw AppError.badRequest('IDENTIFIER_REQUIRED', 'Provide a user id, email or phone');
     let profile: { id: string; roles: string[]; admin_role: AdminRole | null } | undefined;
 
-    if (input.email) {
+    if (input.userId) {
+      profile = await this.db
+        .selectFrom('profiles')
+        .select(['id', 'roles', 'admin_role'])
+        .where('id', '=', input.userId)
+        .where('deleted_at', 'is', null)
+        .executeTakeFirst();
+    } else if (input.email) {
       // Resolve the Supabase identity, not the user-editable profiles.email, and
       // require a verified, unique address.
       const rows = await sql<{
@@ -385,14 +402,14 @@ export class AdminAccountsService {
 
     if (!profile) throw AppError.notFound('User (they must sign in once first)');
     const typedProfile = profile as { id: string; roles: string[]; admin_role: AdminRole | null };
-    if (profile.id === actorId && input.adminRole !== 'super_admin')
+    if (profile.id === actorId && input.adminRole !== 'super_admin' && typedProfile.admin_role === 'super_admin')
       throw AppError.badRequest(
         'CANNOT_DEMOTE_SELF',
         'You cannot remove your own super admin access',
       );
 
-    // Never remove the last super admin: the console would become unmanageable.
-    if (typedProfile.admin_role === 'super_admin' && !input.adminRole) {
+    // Never remove or demote the last super admin: the console would become unmanageable.
+    if (typedProfile.admin_role === 'super_admin' && input.adminRole !== 'super_admin') {
       const remaining = await this.db
         .selectFrom('profiles')
         .select((eb) => eb.fn.countAll<number>().as('count'))
@@ -422,7 +439,98 @@ export class AdminAccountsService {
         after: { adminRole: input.adminRole },
       });
     });
+    forgetAdminRole(profile.id);
     return { userId: profile.id, adminRole: input.adminRole };
+  }
+
+  /** Everyone with console access, with sign-in and MFA state for the access review. */
+  async listAdmins(): Promise<AdminAccountListDto> {
+    const rows = await sql<{
+      id: string;
+      full_name: string | null;
+      email: string | null;
+      phone: string | null;
+      admin_role: AdminRole;
+      created_at: Date;
+      last_sign_in_at: Date | null;
+      mfa: boolean;
+    }>`
+      select p.id, p.full_name, coalesce(u.email, p.email) as email, p.phone, p.admin_role,
+             p.created_at, u.last_sign_in_at,
+             exists (select 1 from auth.mfa_factors f
+                     where f.user_id = p.id and f.status = 'verified') as mfa
+      from public.profiles p
+      left join auth.users u on u.id = p.id
+      where p.admin_role is not null and 'admin' = any(p.roles) and p.deleted_at is null
+      order by p.admin_role, p.created_at
+    `.execute(this.db);
+    return rows.rows.map((r) => ({
+      id: r.id,
+      fullName: r.full_name,
+      email: r.email,
+      phone: r.phone,
+      adminRole: r.admin_role,
+      mfaEnabled: !!r.mfa,
+      lastSignInAt: r.last_sign_in_at ? new Date(r.last_sign_in_at).toISOString() : null,
+      createdAt: new Date(r.created_at).toISOString(),
+    }));
+  }
+
+  /**
+   * Gives someone console access by email. An existing account is promoted; otherwise a confirmed
+   * email login is created with a one-time temporary password (shown once to the inviter).
+   */
+  async inviteAdmin(actorId: string, input: InviteAdminDto): Promise<InviteAdminResultDto> {
+    const existing = await sql<{ id: string }>`
+      select u.id from auth.users u where lower(u.email) = lower(${input.email}) limit 1
+    `.execute(this.db);
+    if (existing.rows[0]) {
+      await this.db
+        .updateTable('profiles')
+        .set({ full_name: sql`coalesce(full_name, ${input.fullName})` })
+        .where('id', '=', existing.rows[0].id)
+        .execute();
+      const res = await this.grantAdmin(actorId, {
+        userId: existing.rows[0].id,
+        adminRole: input.adminRole,
+      });
+      return { userId: res.userId, adminRole: input.adminRole, temporaryPassword: null };
+    }
+
+    if (!this.env.SUPABASE_SERVICE_ROLE_KEY)
+      throw AppError.unprocessable(
+        'AUTH_ADMIN_UNAVAILABLE',
+        'Creating logins needs SUPABASE_SERVICE_ROLE_KEY on the API',
+      );
+    const temporaryPassword = `Bc-${randomBytes(9).toString('base64url')}9!`;
+    const res = await fetch(`${this.env.SUPABASE_URL}/auth/v1/admin/users`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: this.env.SUPABASE_SERVICE_ROLE_KEY,
+        Authorization: `Bearer ${this.env.SUPABASE_SERVICE_ROLE_KEY}`,
+      },
+      body: JSON.stringify({
+        email: input.email,
+        password: temporaryPassword,
+        email_confirm: true,
+        user_metadata: { full_name: input.fullName },
+      }),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) {
+      this.logger.warn(`admin invite failed: ${res.status} ${await res.text()}`);
+      throw new AppError(502, 'INVITE_FAILED', 'Could not create the login, please try again');
+    }
+    const created = (await res.json()) as { id: string };
+    // the auth trigger creates the profile row; make sure it exists before promoting
+    await this.db
+      .insertInto('profiles')
+      .values({ id: created.id, email: input.email, full_name: input.fullName, roles: ['customer'] })
+      .onConflict((oc) => oc.column('id').doNothing())
+      .execute();
+    await this.grantAdmin(actorId, { userId: created.id, adminRole: input.adminRole });
+    return { userId: created.id, adminRole: input.adminRole, temporaryPassword };
   }
 }
 

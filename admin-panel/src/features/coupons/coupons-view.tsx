@@ -4,14 +4,13 @@ import { useState } from 'react';
 import { Badge, Button, Card, DataTable, ErrorNote, Input, Modal, PageHeader, RoleGate, Select } from '@/components/ui';
 import { adminPlatformCreateCoupon, adminPlatformUpdateCoupon, useAdminPlatformCoupons } from '@/core/api/generated/admin/admin';
 import type { AdminCoupon } from '@/core/api/generated/model';
-import { can } from '@/core/auth/claims';
-import { useAdmin } from '@/core/auth/use-admin';
+import { useAccess } from '@/core/auth/use-access';
 import { useAction } from '@/features/common/use-action';
 import { formatDateTime, formatPaise } from '@/lib/format';
 
 export function CouponsView() {
-  const { role } = useAdmin();
-  const canEdit = can(role, 'finance');
+  const { can } = useAccess();
+  const canEdit = can('coupons.manage');
   const coupons = useAdminPlatformCoupons();
   const create = useAction(adminPlatformCreateCoupon, { successMessage: 'Coupon created' });
   const update = useAction(
@@ -72,7 +71,7 @@ export function CouponsView() {
   };
 
   return (
-    <RoleGate allowed={['finance', 'ops']}>
+    <RoleGate permission="coupons.view">
       <PageHeader title="Coupons" subtitle="Platform-funded unless tied to a restaurant" />
       {canEdit ? (
         <Card title="New coupon" className="mb-4">

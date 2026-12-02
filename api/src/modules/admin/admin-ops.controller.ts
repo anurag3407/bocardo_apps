@@ -2,7 +2,7 @@ import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query } from '@nestj
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { ZodResponse } from 'nestjs-zod';
 import type { AuthUser } from '../../common/auth/auth-user';
-import { AdminRoles, CurrentUser, Roles } from '../../common/auth/decorators';
+import { Can, CurrentUser, Roles } from '../../common/auth/decorators';
 import { Idempotent } from '../../common/idempotency/idempotent.decorator';
 import {
   AdminCancelDto,
@@ -24,35 +24,35 @@ import { AdminOpsService } from './admin-ops.service';
 export class AdminOpsController {
   constructor(private readonly ops: AdminOpsService) {}
 
-  @AdminRoles('ops', 'support', 'finance')
+  @Can('dashboard.view')
   @Get('overview')
   @ZodResponse({ type: OverviewDto })
   overview(@Query() q: CityQueryDto) {
     return this.ops.overview(q.cityId);
   }
 
-  @AdminRoles('ops', 'support')
+  @Can('live.view')
   @Get('live-map')
   @ZodResponse({ type: LiveMapDto })
   liveMap(@Query() q: CityQueryDto) {
     return this.ops.liveMap(q.cityId);
   }
 
-  @AdminRoles('ops', 'support', 'finance')
+  @Can('orders.view')
   @Get('orders')
   @ZodResponse({ type: AdminOrderPageDto })
   orders(@Query() q: AdminOrdersQueryDto) {
     return this.ops.listOrders(q);
   }
 
-  @AdminRoles('ops', 'support', 'finance')
+  @Can('orders.view')
   @Get('orders/:id')
   @ZodResponse({ type: AdminOrderDetailDto })
   order(@Param('id', ParseUUIDPipe) id: string) {
     return this.ops.orderDetail(id);
   }
 
-  @AdminRoles('ops', 'support')
+  @Can('orders.cancel')
   @Post('orders/:id/cancel')
   @Idempotent()
   @ZodResponse({ type: AdminOrderDetailDto, status: 200 })
@@ -64,7 +64,7 @@ export class AdminOpsController {
     return this.ops.cancelOrder(id, user.id, body.reason);
   }
 
-  @AdminRoles('ops')
+  @Can('orders.reassign')
   @Post('orders/:id/reassign')
   @Idempotent()
   @ZodResponse({ type: AdminOrderDetailDto, status: 200 })
@@ -76,7 +76,7 @@ export class AdminOpsController {
     return this.ops.reassign(id, user.id, body.reason);
   }
 
-  @AdminRoles('support', 'finance')
+  @Can('orders.refund')
   @Post('orders/:id/refund')
   @Idempotent()
   @ZodResponse({ type: AdminOrderDetailDto, status: 200 })

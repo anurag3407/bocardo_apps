@@ -1,5 +1,5 @@
 import { httpClient } from '../api/http-client';
-import { env } from '../config/env';
+import * as Location from 'expo-location';
 
 export interface GeocodedPlace {
   label: string;
@@ -18,23 +18,34 @@ export interface PlacePrediction {
 }
 
 /**
- * Reverse geocode a coordinate via Bocardo's backend Maps Gateway.
- * The backend leverages Geohash-7 spatial caching in Redis so adjacent pin moves
- * in the same society/block are free and return in 2ms without calling Google again.
+ * Reverse geocode a coordinate, cheapest source first:
+ *  1. the phone's own geocoder (Android Geocoder / Apple CLGeocoder) — free, no API key, no quota;
+ *  2. Bocardo's Maps gateway (Google, cached per ~20 m cell for a day in Redis).
+ * Moving the address pin around therefore almost never reaches a billed Google call.
  */
 export async function reverseGeocode(lat: number, lng: number): Promise<GeocodedPlace | null> {
+  const local = await deviceReverseGeocode(lat, lng);
+  if (local) return local;
   try {
-    const res = await httpClient<GeocodedPlace | null>(
-      `/maps/reverse-geocode?lat=${lat}&lng=${lng}`,
-    );
-    if (res) return res;
+    return await httpClient<GeocodedPlace | null>(`/maps/reverse-geocode?lat=${lat}&lng=${lng}`);
   } catch {
-    // If backend maps endpoint is unreachable, fall back to client-side Mapbox if token present
-    if (env.mapboxToken) {
-      return fallbackMapboxReverse(lat, lng);
-    }
+    return null;
   }
-  return null;
+}
+
+async function deviceReverseGeocode(lat: number, lng: number): Promise<GeocodedPlace | null> {
+  try {
+    const [a] = await Location.reverseGeocodeAsync({ latitude: lat, longitude: lng });
+    // a usable delivery address needs at least a locality and something street-level
+    const area = a?.district ?? a?.subregion ?? null;
+    const street = [a?.streetNumber, a?.street].filter(Boolean).join(' ') || a?.name || null;
+    if (!a || !a.city || !(street || area)) return null;
+    const line1 = street ?? area ?? '';
+    const label = a.formattedAddress ?? [line1, area !== line1 ? area : null, a.city, a.postalCode].filter(Boolean).join(', ');
+    return { label, line1, city: a.city, pincode: a.postalCode ?? null, lat, lng };
+  } catch {
+    return null; // no geocoder on this device / offline
+  }
 }
 
 /**
@@ -71,42 +82,6 @@ export async function getPlaceDetails(
     return await httpClient<GeocodedPlace | null>(
       `/maps/place-details?placeId=${encodeURIComponent(placeId)}${tokenParam}`,
     );
-  } catch {
-    return null;
-  }
-}
-
-// ── Client Mapbox fallback if API is unreachable ───────────────────────────
-
-const MAPBOX_BASE = 'https://api.mapbox.com/search/geocode/v6';
-
-interface Feature {
-  geometry: { coordinates: [number, number] };
-  properties: {
-    full_address?: string;
-    name?: string;
-    context?: { place?: { name: string }; postcode?: { name: string } };
-  };
-}
-
-async function fallbackMapboxReverse(lat: number, lng: number): Promise<GeocodedPlace | null> {
-  try {
-    const res = await fetch(
-      `${MAPBOX_BASE}/reverse?longitude=${lng}&latitude=${lat}&country=in&access_token=${env.mapboxToken}`,
-    );
-    if (!res.ok) return null;
-    const data = (await res.json()) as { features: Feature[] };
-    const f = data.features[0];
-    if (!f) return null;
-    const [flng, flat] = f.geometry.coordinates;
-    return {
-      label: f.properties.full_address ?? f.properties.name ?? 'Pinned location',
-      line1: f.properties.name ?? '',
-      city: f.properties.context?.place?.name ?? null,
-      pincode: f.properties.context?.postcode?.name ?? null,
-      lat: flat,
-      lng: flng,
-    };
   } catch {
     return null;
   }

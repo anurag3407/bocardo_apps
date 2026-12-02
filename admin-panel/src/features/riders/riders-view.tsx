@@ -6,8 +6,7 @@ import { useState } from 'react';
 import { Badge, Button, DataTable, ErrorNote, Input, Modal, PageHeader, Select, Tabs } from '@/components/ui';
 import { adminAccountsCashDeposit, adminAccountsSetRiderKyc, useAdminAccountsRiders } from '@/core/api/generated/admin/admin';
 import type { AdminAccountsRidersKycStatus, AdminRider } from '@/core/api/generated/model';
-import { can } from '@/core/auth/claims';
-import { useAdmin } from '@/core/auth/use-admin';
+import { useAccess } from '@/core/auth/use-access';
 import { useAction } from '@/features/common/use-action';
 import { formatDateTime, formatPaise, statusTone } from '@/lib/format';
 import { RiderReviewModal } from './rider-review-modal';
@@ -20,7 +19,7 @@ const TABS: { key: AdminAccountsRidersKycStatus | 'all'; label: string }[] = [
 ];
 
 export function RidersView() {
-  const { role } = useAdmin();
+  const { can } = useAccess();
   const searchParams = useSearchParams();
   const initialQ = searchParams.get('q') ?? '';
   const [kyc, setKyc] = useState<AdminAccountsRidersKycStatus | 'all'>(initialQ ? 'all' : 'pending');
@@ -150,12 +149,12 @@ export function RidersView() {
                   <FileCheck className="size-3.5" />
                   Review KYC
                 </Button>
-                {can(role, 'ops') && r.kycStatus !== 'approved' ? (
+                {can('riders.review') && r.kycStatus !== 'approved' ? (
                   <Button className="h-7 px-2 text-xs" onClick={() => setKycAction.mutate({ id: r.id, status: 'approved' })}>
                     Approve
                   </Button>
                 ) : null}
-                {can(role, 'finance', 'ops') && r.cashInHandPaise > 0 ? (
+                {can('riders.cash') && r.cashInHandPaise > 0 ? (
                   <Button
                     variant="secondary"
                     className="h-7 px-2 text-xs"

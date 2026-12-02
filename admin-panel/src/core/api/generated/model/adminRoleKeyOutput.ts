@@ -6,15 +6,14 @@
  * OpenAPI spec version: 1.0.0
  */
 
-/**
- * @nullable
- */
-export type GrantAdminDtoAdminRole = typeof GrantAdminDtoAdminRole[keyof typeof GrantAdminDtoAdminRole] | null;
+export type AdminRoleKeyOutput = typeof AdminRoleKeyOutput[keyof typeof AdminRoleKeyOutput];
 
 
-export const GrantAdminDtoAdminRole = {
+export const AdminRoleKeyOutput = {
   super_admin: 'super_admin',
   ops: 'ops',
+  onboarding: 'onboarding',
   support: 'support',
   finance: 'finance',
+  viewer: 'viewer',
 } as const;

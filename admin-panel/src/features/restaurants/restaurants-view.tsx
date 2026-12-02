@@ -9,8 +9,7 @@ import {
   useAdminAccountsRestaurants,
 } from '@/core/api/generated/admin/admin';
 import type { AdminAccountsRestaurantsStatus, AdminRestaurant } from '@/core/api/generated/model';
-import { can } from '@/core/auth/claims';
-import { useAdmin } from '@/core/auth/use-admin';
+import { useAccess } from '@/core/auth/use-access';
 import { useAction } from '@/features/common/use-action';
 import { statusTone } from '@/lib/format';
 import { RestaurantReviewModal } from './restaurant-review-modal';
@@ -24,7 +23,7 @@ const TABS: { key: AdminAccountsRestaurantsStatus | 'all'; label: string }[] = [
 ];
 
 export function RestaurantsView() {
-  const { role } = useAdmin();
+  const { can } = useAccess();
   const [status, setStatus] = useState<AdminAccountsRestaurantsStatus | 'all'>('pending');
   const [q, setQ] = useState('');
   const [limit, setLimit] = useState(30);
@@ -173,7 +172,7 @@ export function RestaurantsView() {
                 <Button variant="secondary" onClick={() => setInspecting(r)} className="h-7 gap-1 px-2 text-xs">
                   <Eye className="size-3" /> Review
                 </Button>
-                {can(role, 'ops') ? (
+                {can('restaurants.review') ? (
                   <>
                     {r.status !== 'active' ? (
                       <Button onClick={() => setApproveTarget(r)} className="h-7 px-2 text-xs">
@@ -187,7 +186,7 @@ export function RestaurantsView() {
                     ) : null}
                   </>
                 ) : null}
-                {can(role, 'ops', 'finance') ? (
+                {can('restaurants.terms') ? (
                   <Button variant="ghost" onClick={() => openTermsEditor(r)} className="h-7 px-2 text-xs">
                     Terms
                   </Button>

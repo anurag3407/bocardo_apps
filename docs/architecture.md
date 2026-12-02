@@ -91,9 +91,47 @@ src/ui/             design tokens + primitives (Text, Button, Card, Input, Scree
 src/lib/            pure helpers (formatting)
 ```
 
-Switching maps to Google = new implementations of `core/maps/delivery-map.tsx` +
-`core/maps/geocoding.ts` in the apps, `infra/geo/google-geo-provider.ts` in the API
-(`GEO_PROVIDER=google`), and `features/common/mapbox-map.tsx` in the console.
+### Maps (Google, cost-first)
+
+| Where | What | Cost |
+|---|---|---|
+| Apps (`core/maps/delivery-map.tsx`) | `react-native-maps`: Google Maps SDK on Android, Apple Maps on iOS | free (native SDK map loads are unbilled) |
+| Apps (`core/maps/geocoding.ts`) | reverse geocode on the phone first (`expo-location`), backend only as fallback | free in most cases |
+| Apps — address search | Places Autocomplete through the API with a session token | one session price per search |
+| API (`infra/geo`) | Routes `computeRouteMatrix` on the **Essentials** SKU (`MAPS_ROUTING_TIER`), ETA scaled for two-wheelers; routes cached 12 h, reverse geocode 24 h, daily caps | lowest billable tier |
+| Rider navigation | deep link into the Google Maps app (`google.navigation:` intent) | free |
+| Console (`features/common/map-view.tsx`) | Maps JavaScript API, core library only, built-in polygon drawing | one map load per page view |
+
+Order tracking draws a dashed guide line between restaurant, rider and customer locally —
+no Directions call. Dropping `@rnmapbox/maps` also removed ~19 MB of native code from each APK.
+
+### In-app calling (WebRTC, no telecom provider)
+
+Masked calls are internet voice calls between the apps, so nobody sees a phone number and there
+is no per-minute cost.
+
+1. Caller → `POST /orders/:id/voip-calls` (policy: who may call whom, order must be live, 6 calls / 10 min).
+   The API stores a `call_logs` row, publishes `call.incoming` on the callee's private realtime
+   topic (`user:<id>`, or `restaurant:<id>` so every staff device rings) and sends a data-only
+   high-priority FCM push (channel `calls`) so a killed app still rings with Answer / Decline.
+2. Both sides gather ICE completely, then send one SDP each (`/calls/:id/offer`, `/calls/:id/answer`).
+   The answer is an atomic `ringing → active` claim, so only one staff device can pick up.
+3. Media is peer-to-peer (DTLS-SRTP); when NAT forbids that, it relays through our coturn
+   (`deploy/compose/turn.compose.yml`) using short-lived HMAC credentials from `GET /calls/:id`.
+4. Ring timeout 45 s, hard cap 10 min, and a sweeper marks stale calls missed. Polling
+   (`GET /calls/incoming`, `GET /calls/:id`) backs up realtime on flaky networks.
+
+The legacy PSTN bridge (`TELEPHONY_PROVIDER=exotel|twilio`) still exists for old app versions;
+the default `none` answers them with `USE_IN_APP_CALLING`.
+
+### Admin console: roles and approvals
+
+Six roles (`super_admin`, `ops`, `onboarding`, `support`, `finance`, `viewer`) map to fine-grained
+permissions in `api/src/common/auth/permissions.ts`; controllers declare `@Can('orders.refund')`
+and the console asks `GET /admin/access` for the live matrix. The guard re-reads the admin role
+from the database (30 s cache), so revoking access applies within a minute without waiting for
+the JWT to expire. Restaurant and rider applications land in the **Approvals** inbox (FIFO,
+24 h SLA, realtime `admin:approvals` alerts) and are approved or rejected from there.
 
 ## Scale-out path
 

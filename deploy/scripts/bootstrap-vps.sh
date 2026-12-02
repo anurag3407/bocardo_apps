@@ -116,6 +116,10 @@ ufw allow 22/tcp
 ufw allow 80/tcp
 ufw allow 443/tcp
 ufw allow 443/udp
+# TURN relay for in-app calls (coturn): signalling port + relay range
+ufw allow 3478/udp
+ufw allow 3478/tcp
+ufw allow 49160:49400/udp
 ufw --force enable
 systemctl enable --now fail2ban
 

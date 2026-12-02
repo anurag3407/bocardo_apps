@@ -6,10 +6,7 @@ export interface MapMarker {
   label?: string;
 }
 
-/**
- * Provider-neutral map props. `DeliveryMap` is implemented with Mapbox today;
- * switching to Google Maps means a new implementation of this contract only.
- */
+/** Provider-neutral map props (implemented with react-native-maps: Google on Android, Apple on iOS). */
 export interface DeliveryMapProps {
   markers: MapMarker[];
   /** Fit the camera to all markers (otherwise centers on `center`). */
@@ -20,4 +17,8 @@ export interface DeliveryMapProps {
   /** Called with the map center after the user pans (address pin picker). */
   onCenterChanged?: (center: { lat: number; lng: number }) => void;
   showUserLocation?: boolean;
+  /** Dashed guide line through these points (no paid Directions call). */
+  route?: { lat: number; lng: number }[];
+  /** Rounded card corners (default) vs full-bleed. */
+  rounded?: boolean;
 }

@@ -15,6 +15,8 @@ export type ProfileAdminRole = typeof ProfileAdminRole[keyof typeof ProfileAdmin
 export const ProfileAdminRole = {
   super_admin: 'super_admin',
   ops: 'ops',
+  onboarding: 'onboarding',
   support: 'support',
   finance: 'finance',
+  viewer: 'viewer',
 } as const;

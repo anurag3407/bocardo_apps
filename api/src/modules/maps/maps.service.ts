@@ -12,7 +12,7 @@ import type {
 } from './maps.dto';
 
 /** Absorbs a customer nudging the pin back and forth; ~19m × 38m keeps the label on the right street. */
-const REVERSE_GEOCODE_TTL_S = 15 * 60;
+const REVERSE_GEOCODE_TTL_S = 24 * 60 * 60;
 /** Mapbox suggestions carry coordinates; held until the customer picks one. */
 const FALLBACK_PLACE_TTL_S = 15 * 60;
 const TIMEOUT_MS = 3000;

@@ -43,19 +43,23 @@ services:
       - key: FIREBASE_SERVICE_ACCOUNT_BASE64
         sync: false
       - key: GEO_PROVIDER
-        value: mapbox
-      - key: MAPBOX_ACCESS_TOKEN
+        value: google
+      - key: GOOGLE_MAPS_API_KEY
         sync: false
+      - key: MAPS_ROUTING_TIER
+        value: essentials
       - key: RAZORPAY_KEY_ID
         sync: false
       - key: RAZORPAY_KEY_SECRET
         sync: false
       - key: RAZORPAY_WEBHOOK_SECRET
         sync: false
-      - key: TELEPHONY_WEBHOOK_TOKEN
-        generateValue: true
       - key: TELEPHONY_PROVIDER
-        value: direct # Use exotel or twilio in true production
+        value: none # in-app WebRTC calling; set TURN_URLS + TURN_SECRET for the relay
+      - key: TURN_URLS
+        sync: false
+      - key: TURN_SECRET
+        sync: false
       - key: OTP_HUMAN_CHECK
         value: optional # Change to 'required' once Firebase App Check is registered
       - key: SMS_PROVIDER
@@ -79,5 +83,5 @@ services:
         sync: false
       - key: NEXT_PUBLIC_SUPABASE_ANON_KEY
         sync: false
-      - key: NEXT_PUBLIC_MAPBOX_TOKEN
+      - key: NEXT_PUBLIC_GOOGLE_MAPS_API_KEY
         sync: false

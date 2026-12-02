@@ -13,3 +13,22 @@ export class DirectTelephonyProvider implements TelephonyProvider {
     return null;
   }
 }
+
+/** PSTN bridge switched off: calls go through the apps (VoIP) only. */
+export class DisabledTelephonyProvider implements TelephonyProvider {
+  readonly name = 'none' as const;
+
+  async connect(): Promise<ConnectResult> {
+    throw new TelephonyDisabledError();
+  }
+
+  parseStatus() {
+    return null;
+  }
+}
+
+export class TelephonyDisabledError extends Error {
+  constructor() {
+    super('PSTN calling is disabled');
+  }
+}

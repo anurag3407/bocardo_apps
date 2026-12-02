@@ -81,7 +81,25 @@
     "/auth/firebase-phone": {
       "post": {
         "operationId": "Otp_firebasePhone",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "x-firebase-appcheck",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Firebase-AppCheck",
+            "in": "header",
+            "description": "Limited-use Firebase App Check token (required when OTP_HUMAN_CHECK=required)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -477,6 +495,48 @@
         },
         "tags": [
           "zones"
+        ]
+      }
+    },
+    "/home-feed": {
+      "get": {
+        "operationId": "Catalog_homeFeed",
+        "parameters": [
+          {
+            "name": "lat",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "minimum": -90,
+              "maximum": 90,
+              "type": "number"
+            }
+          },
+          {
+            "name": "lng",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "minimum": -180,
+              "maximum": 180,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeFeedDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "catalog"
         ]
       }
     },
@@ -3023,6 +3083,261 @@
         ]
       }
     },
+    "/orders/{id}/voip-calls": {
+      "post": {
+        "operationId": "Voip_start",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartVoipCallDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoipCallDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "calls"
+        ]
+      }
+    },
+    "/calls/incoming": {
+      "get": {
+        "operationId": "Voip_incoming",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoipCallListDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "calls"
+        ]
+      }
+    },
+    "/calls/{id}": {
+      "get": {
+        "operationId": "Voip_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoipCallDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "calls"
+        ]
+      }
+    },
+    "/calls/{id}/offer": {
+      "post": {
+        "operationId": "Voip_offer",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SdpDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "calls"
+        ]
+      }
+    },
+    "/calls/{id}/answer": {
+      "post": {
+        "operationId": "Voip_answer",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SdpDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoipCallDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "calls"
+        ]
+      }
+    },
+    "/calls/{id}/decline": {
+      "post": {
+        "operationId": "Voip_decline",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "calls"
+        ]
+      }
+    },
+    "/calls/{id}/end": {
+      "post": {
+        "operationId": "Voip_end",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EndCallDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "calls"
+        ]
+      }
+    },
     "/admin/overview": {
       "get": {
         "operationId": "AdminOps_overview",
@@ -3956,6 +4271,30 @@
       }
     },
     "/admin/admins": {
+      "get": {
+        "operationId": "AdminAccounts_admins",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAccountListDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      },
       "post": {
         "operationId": "AdminAccounts_grantAdmin",
         "parameters": [],
@@ -3976,6 +4315,42 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/GrantAdminResultDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/admins/invite": {
+      "post": {
+        "operationId": "AdminAccounts_inviteAdmin",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteAdminDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteAdminResultDto"
                 }
               }
             }
@@ -4651,6 +5026,129 @@
         ]
       }
     },
+    "/admin/access": {
+      "get": {
+        "operationId": "AdminInsights_access",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessMatrixDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/approvals": {
+      "get": {
+        "operationId": "AdminInsights_approvals",
+        "parameters": [
+          {
+            "name": "kind",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "restaurant",
+                "rider"
+              ]
+            }
+          },
+          {
+            "name": "cityId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/analytics": {
+      "get": {
+        "operationId": "AdminInsights_analytics",
+        "parameters": [
+          {
+            "name": "cityId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "days",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991,
+              "default": 14,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/maps/autocomplete": {
       "get": {
         "operationId": "Maps_autocomplete",
@@ -4898,8 +5396,10 @@
             "enum": [
               "super_admin",
               "ops",
+              "onboarding",
               "support",
-              "finance"
+              "finance",
+              "viewer"
             ]
           }
         },
@@ -5244,6 +5744,42 @@
         ],
         "additionalProperties": false
       },
+      "HomeSection": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "order_again",
+              "for_you",
+              "popular",
+              "top_rated",
+              "fastest",
+              "new"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "subtitle": {
+            "type": "string",
+            "nullable": true
+          },
+          "restaurants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RestaurantCard"
+            }
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "subtitle",
+          "restaurants"
+        ],
+        "additionalProperties": false
+      },
       "RestaurantCard": {
         "type": "object",
         "properties": {
@@ -5326,6 +5862,106 @@
           "etaMinutes",
           "isOpen",
           "closedReason"
+        ],
+        "additionalProperties": false
+      },
+      "TrendingDish": {
+        "type": "object",
+        "properties": {
+          "itemId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "pricePaise": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "isVeg": {
+            "type": "boolean"
+          },
+          "imageUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "orderCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "restaurant": {
+            "$ref": "#/components/schemas/RestaurantCard"
+          }
+        },
+        "required": [
+          "itemId",
+          "name",
+          "pricePaise",
+          "isVeg",
+          "imageUrl",
+          "orderCount",
+          "restaurant"
+        ],
+        "additionalProperties": false
+      },
+      "HomeFeedDto": {
+        "type": "object",
+        "properties": {
+          "serviceable": {
+            "type": "boolean"
+          },
+          "personalized": {
+            "type": "boolean"
+          },
+          "sections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HomeSection"
+            }
+          },
+          "trendingDishes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TrendingDish"
+            }
+          },
+          "cuisines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "name",
+                "count"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "restaurants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RestaurantCard"
+            }
+          }
+        },
+        "required": [
+          "serviceable",
+          "personalized",
+          "sections",
+          "trendingDishes",
+          "cuisines",
+          "restaurants"
         ],
         "additionalProperties": false
       },
@@ -8452,7 +9088,7 @@
           },
           "pricePaise": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 100,
             "maximum": 1000000
           },
           "isVeg": {
@@ -8507,7 +9143,7 @@
           },
           "pricePaise": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 100,
             "maximum": 1000000
           },
           "isVeg": {
@@ -9071,6 +9707,176 @@
           "message"
         ],
         "additionalProperties": false
+      },
+      "StartVoipCallDto": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string",
+            "enum": [
+              "customer",
+              "rider",
+              "restaurant"
+            ]
+          }
+        },
+        "required": [
+          "target"
+        ]
+      },
+      "VoipCall": {
+        "type": "object",
+        "properties": {
+          "callId": {
+            "type": "string"
+          },
+          "orderId": {
+            "type": "string"
+          },
+          "orderShortCode": {
+            "type": "string"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "outgoing",
+              "incoming"
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "ringing",
+              "active",
+              "completed",
+              "declined",
+              "missed",
+              "cancelled",
+              "failed"
+            ]
+          },
+          "peer": {
+            "type": "object",
+            "properties": {
+              "role": {
+                "type": "string",
+                "enum": [
+                  "customer",
+                  "rider",
+                  "restaurant"
+                ]
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "role",
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "iceServers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "urls": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "username": {
+                  "type": "string"
+                },
+                "credential": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "urls"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "offer": {
+            "type": "string",
+            "nullable": true
+          },
+          "answer": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "answeredAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "ringTimeoutS": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "maxDurationS": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "callId",
+          "orderId",
+          "orderShortCode",
+          "direction",
+          "state",
+          "peer",
+          "iceServers",
+          "offer",
+          "answer",
+          "createdAt",
+          "answeredAt",
+          "ringTimeoutS",
+          "maxDurationS"
+        ],
+        "additionalProperties": false
+      },
+      "VoipCallDto": {
+        "$ref": "#/components/schemas/VoipCall"
+      },
+      "VoipCallListDto": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/VoipCall"
+        }
+      },
+      "SdpDto": {
+        "type": "object",
+        "properties": {
+          "sdp": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 20000
+          }
+        },
+        "required": [
+          "sdp"
+        ]
+      },
+      "EndCallDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "hangup",
+              "timeout",
+              "failed"
+            ]
+          }
+        }
       },
       "OverviewDto": {
         "type": "object",
@@ -10558,9 +11364,130 @@
           "blocked"
         ]
       },
+      "AdminAccount": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "fullName": {
+            "type": "string",
+            "nullable": true
+          },
+          "email": {
+            "type": "string",
+            "nullable": true
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true
+          },
+          "adminRole": {
+            "$ref": "#/components/schemas/AdminRoleKey_Output"
+          },
+          "mfaEnabled": {
+            "type": "boolean"
+          },
+          "lastSignInAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "fullName",
+          "email",
+          "phone",
+          "adminRole",
+          "mfaEnabled",
+          "lastSignInAt",
+          "createdAt"
+        ],
+        "additionalProperties": false
+      },
+      "AdminRoleKey_Output": {
+        "type": "string",
+        "enum": [
+          "super_admin",
+          "ops",
+          "onboarding",
+          "support",
+          "finance",
+          "viewer"
+        ]
+      },
+      "AdminAccountListDto": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/AdminAccount"
+        }
+      },
+      "AdminRoleKey": {
+        "type": "string",
+        "enum": [
+          "super_admin",
+          "ops",
+          "onboarding",
+          "support",
+          "finance",
+          "viewer"
+        ]
+      },
+      "InviteAdminDto": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email",
+            "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+          },
+          "fullName": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 80
+          },
+          "adminRole": {
+            "$ref": "#/components/schemas/AdminRoleKey"
+          }
+        },
+        "required": [
+          "email",
+          "fullName",
+          "adminRole"
+        ]
+      },
+      "InviteAdminResultDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string"
+          },
+          "adminRole": {
+            "$ref": "#/components/schemas/AdminRoleKey_Output"
+          },
+          "temporaryPassword": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "userId",
+          "adminRole",
+          "temporaryPassword"
+        ],
+        "additionalProperties": false
+      },
       "GrantAdminDto": {
         "type": "object",
         "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
           "email": {
             "type": "string",
             "format": "email",
@@ -10571,13 +11498,7 @@
           },
           "adminRole": {
             "nullable": true,
-            "type": "string",
-            "enum": [
-              "super_admin",
-              "ops",
-              "support",
-              "finance"
-            ]
+            "$ref": "#/components/schemas/AdminRoleKey"
           }
         },
         "required": [
@@ -11456,6 +12377,472 @@
           "key",
           "value",
           "updatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "AccessMatrixDto": {
+        "type": "object",
+        "properties": {
+          "me": {
+            "type": "object",
+            "properties": {
+              "userId": {
+                "type": "string"
+              },
+              "role": {
+                "nullable": true,
+                "$ref": "#/components/schemas/AdminRoleKey_Output"
+              },
+              "permissions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "userId",
+              "role",
+              "permissions"
+            ],
+            "additionalProperties": false
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "$ref": "#/components/schemas/AdminRoleKey_Output"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "permissions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "key",
+                "label",
+                "description",
+                "permissions"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "group": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "group",
+                "description"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "me",
+          "roles",
+          "permissions"
+        ],
+        "additionalProperties": false
+      },
+      "ApprovalItem": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "restaurant",
+              "rider"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "subtitle": {
+            "type": "string"
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true
+          },
+          "cityName": {
+            "type": "string",
+            "nullable": true
+          },
+          "submittedAt": {
+            "type": "string"
+          },
+          "waitingMinutes": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "resubmitted": {
+            "type": "boolean"
+          },
+          "documentsUploaded": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "documentsExpected": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "name",
+          "subtitle",
+          "phone",
+          "cityName",
+          "submittedAt",
+          "waitingMinutes",
+          "resubmitted",
+          "documentsUploaded",
+          "documentsExpected"
+        ],
+        "additionalProperties": false
+      },
+      "ApprovalsDto": {
+        "type": "object",
+        "properties": {
+          "counts": {
+            "type": "object",
+            "properties": {
+              "restaurants": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "riders": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "tickets": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "payoutsPending": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "restaurants",
+              "riders",
+              "tickets",
+              "payoutsPending"
+            ],
+            "additionalProperties": false
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApprovalItem"
+            }
+          },
+          "slaHours": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "counts",
+          "items",
+          "slaHours"
+        ],
+        "additionalProperties": false
+      },
+      "AnalyticsDto": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "totals": {
+            "type": "object",
+            "properties": {
+              "orders": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "delivered": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "cancelled": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "gmvPaise": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "aovPaise": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "discountPaise": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "platformRevenuePaise": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "cancellationRate": {
+                "type": "number"
+              },
+              "avgDeliveryMinutes": {
+                "type": "number",
+                "nullable": true
+              },
+              "activeCustomers": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "newCustomers": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "repeatCustomerRate": {
+                "type": "number"
+              },
+              "onlineShare": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "orders",
+              "delivered",
+              "cancelled",
+              "gmvPaise",
+              "aovPaise",
+              "discountPaise",
+              "platformRevenuePaise",
+              "cancellationRate",
+              "avgDeliveryMinutes",
+              "activeCustomers",
+              "newCustomers",
+              "repeatCustomerRate",
+              "onlineShare"
+            ],
+            "additionalProperties": false
+          },
+          "previous": {
+            "type": "object",
+            "properties": {
+              "orders": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "gmvPaise": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "aovPaise": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "cancellationRate": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "orders",
+              "gmvPaise",
+              "aovPaise",
+              "cancellationRate"
+            ],
+            "additionalProperties": false
+          },
+          "daily": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string"
+                },
+                "orders": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "delivered": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "cancelled": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "gmvPaise": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "date",
+                "orders",
+                "delivered",
+                "cancelled",
+                "gmvPaise"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "hourly": {
+            "type": "array",
+            "minItems": 24,
+            "maxItems": 24,
+            "items": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          },
+          "topRestaurants": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "orders": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "gmvPaise": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "ratingAvg": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "orders",
+                "gmvPaise",
+                "ratingAvg"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "topDishes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "restaurantName": {
+                  "type": "string"
+                },
+                "quantity": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "name",
+                "restaurantName",
+                "quantity"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "cancellationReasons": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "reason": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "reason",
+                "count"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "days",
+          "totals",
+          "previous",
+          "daily",
+          "hourly",
+          "topRestaurants",
+          "topDishes",
+          "cancellationReasons"
         ],
         "additionalProperties": false
       }

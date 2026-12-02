@@ -5,7 +5,7 @@ export type ConnectResult =
   | { mode: 'direct'; dial: string; providerRef: null };
 
 export interface TelephonyProvider {
-  readonly name: 'exotel' | 'twilio' | 'direct';
+  readonly name: 'exotel' | 'twilio' | 'direct' | 'none';
   connect(input: {
     fromPhone: string;
     toPhone: string;

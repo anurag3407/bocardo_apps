@@ -2,8 +2,8 @@ import { encodeGeohash, type LatLng } from '../../common/utils/geo';
 import type { KvStore } from '../kv/kv-store';
 import type { GeoOrigin, GeoProvider, RouteEstimate } from './geo-provider';
 
-/** Long enough to cover cart edits through checkout, short enough to follow traffic. */
-const ROUTE_TTL_S = 30 * 60;
+/** Traffic-unaware road distance barely changes; one lookup serves a pair of ~20 m cells all day. */
+const ROUTE_TTL_S = 12 * 60 * 60;
 /** Dispatch retries every few seconds; a rider rarely leaves a ~150m cell inside this window. */
 const ETA_TTL_S = 3 * 60;
 

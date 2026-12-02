@@ -1,7 +1,8 @@
 import { Platform, useColorScheme, type ViewStyle } from 'react-native';
 
 /**
- * Bocardo design tokens, derived from the logo: sky blue disc, lime + sunflower bowls, ink outline.
+ * Bocardo design tokens (Material 3 roles), derived from the logo: sky blue disc, lime +
+ * sunflower bowls, ink outline — plus a warm tomato accent for offers, as food apps use.
  * Components read colors only from here.
  *  - `brand` fills CTAs; `brandText` is the blue for small text and icons on light surfaces
  *  - `success` / `warning` / `danger` are fills; the matching `*Text` tokens are AA-contrast
@@ -20,13 +21,38 @@ const palette = {
   danger: '#CC2E39',
   veg: '#0F8A43',
   nonVeg: '#B5361F',
+  /** Warm accent for offers, discounts and "trending" — never for status. */
+  accent: '#F2542D',
+  /** Deep end of the brand gradient. */
+  brandDeep: '#04527A',
+  peach: '#FFB088',
+  grape: '#8B6CF6',
 };
+
+/** Gradient stops (top-left → bottom-right). Text on them is white unless noted. */
+export const gradients = {
+  /** Home hero: CTA blue → deep. Starts dark enough for white headings (≥3:1 for large text). */
+  hero: ['#0890C9', '#0677A8', '#044A6E'],
+  brand: ['#0596D1', '#04527A'],
+  /** Offers: tangerine → tomato (white text). */
+  offer: ['#F26B2D', '#D63A22'],
+  /** Free delivery / savings: lime → green (ink text on the light end). */
+  fresh: ['#C6F57A', '#2DB870'],
+  /** Night-time / premium. */
+  dusk: ['#8B6CF6', '#3B2C8F'],
+  /** Bottom fade over food photos so white text stays readable. */
+  scrim: ['rgba(11,27,38,0)', 'rgba(11,27,38,0.78)'],
+} as const;
 
 export const colors = {
   light: {
     ...palette,
     brandText: '#0672A3',
     brandSoft: '#E8F8FE',
+    accentSoft: '#FFEDE7',
+    accentText: '#C2371A',
+    peachSoft: '#FFF1E8',
+    grapeSoft: '#F1EDFF',
     skySoft: '#F1FBFF',
     limeSoft: '#F2FDE4',
     sunSoft: '#FFF7DB',
@@ -51,6 +77,10 @@ export const colors = {
     ...palette,
     brandText: '#6CDCF9',
     brandSoft: '#0D2B38',
+    accentSoft: '#3A1A12',
+    accentText: '#FF9677',
+    peachSoft: '#33231A',
+    grapeSoft: '#231D3D',
     skySoft: '#0F2430',
     limeSoft: '#1D2A10',
     sunSoft: '#2E2610',
@@ -76,7 +106,8 @@ export const colors = {
 export type ThemeColors = { [K in keyof typeof colors.light]: string };
 
 export const spacing = { xxs: 2, xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32, xxxl: 48 } as const;
-export const radius = { sm: 8, md: 12, lg: 18, xl: 24, pill: 999 } as const;
+/** Material 3 shape scale: small 8, medium 12, large 16–20, extra-large 28 (sheets, hero). */
+export const radius = { sm: 8, md: 12, lg: 18, xl: 28, pill: 999 } as const;
 export const font = {
   size: { xs: 12, sm: 13, md: 15, lg: 17, xl: 20, xxl: 24, display: 32 },
   weight: { regular: '400', medium: '500', semibold: '600', bold: '700', heavy: '800' },

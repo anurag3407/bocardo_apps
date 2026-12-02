@@ -1,6 +1,5 @@
 'use client';
 
-import type { Map as MapboxMap } from 'mapbox-gl';
 import { Plus } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Badge, Button, Card, ErrorNote, Input, Modal, PageHeader, RoleGate, Select } from '@/components/ui';
@@ -11,10 +10,9 @@ import {
   useAdminPlatformZones,
 } from '@/core/api/generated/admin/admin';
 import type { Zone } from '@/core/api/generated/model';
-import { can } from '@/core/auth/claims';
-import { useAdmin } from '@/core/auth/use-admin';
+import { useAccess } from '@/core/auth/use-access';
 import { useCityScope } from '@/features/common/city-picker';
-import { MapView } from '@/features/common/mapbox-map';
+import { MapView } from '@/features/common/map-view';
 import { useAction } from '@/features/common/use-action';
 import { formatPaise } from '@/lib/format';
 
@@ -22,7 +20,7 @@ const COLORS = ['#0596d1', '#15924f', '#7c3aed', '#e08a00', '#e03a45', '#0b1b26'
 
 /** Serviceability polygons + live pricing levers (surge, rain mode, fees). */
 export function ZonesView() {
-  const { role } = useAdmin();
+  const { can } = useAccess();
   const { cityId, picker, cities } = useCityScope();
   const zones = useAdminPlatformZones({ cityId });
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -35,7 +33,7 @@ export function ZonesView() {
   const [drawnCoords, setDrawnCoords] = useState<number[][][] | null>(null);
   const [newZoneName, setNewZoneName] = useState('');
   const [newZoneCityId, setNewZoneCityId] = useState('');
-  const drawRef = useRef<{ deleteAll: () => void } | null>(null);
+  const [drawReset, setDrawReset] = useState(0);
   const cityRef = useRef({ cityId, cities });
   useEffect(() => {
     cityRef.current = { cityId, cities };
@@ -54,33 +52,25 @@ export function ZonesView() {
   );
   const first = zones.data?.[0]?.boundary.coordinates[0]?.[0];
 
-  const attachDraw = async (map: MapboxMap) => {
-    const { default: MapboxDraw } = await import('@mapbox/mapbox-gl-draw');
-    const draw = new MapboxDraw({ displayControlsDefault: false, controls: { polygon: true, trash: true } });
-    drawRef.current = draw;
-    map.addControl(draw as never, 'top-left');
-    map.on('draw.create', (e: { features: { geometry: { coordinates: number[][][] } }[] }) => {
-      const coordinates = e.features[0]?.geometry?.coordinates;
-      if (!coordinates) return;
-      setDrawnCoords(coordinates);
-      setNewZoneName('');
-      setNewZoneCityId(cityRef.current.cityId ?? cityRef.current.cities[0]?.id ?? '');
-    });
+  const onDraw = (coordinates: number[][][]) => {
+    setDrawnCoords(coordinates);
+    setNewZoneName('');
+    setNewZoneCityId(cityRef.current.cityId ?? cityRef.current.cities[0]?.id ?? '');
   };
 
   const closeZoneModal = () => {
     setDrawnCoords(null);
-    drawRef.current?.deleteAll();
+    setDrawReset((n) => n + 1);
   };
 
   return (
-    <RoleGate allowed={['ops']}>
+    <RoleGate permission="zones.view">
       <PageHeader
         title="Zones & pricing"
-        subtitle="Draw a polygon (top-left tool) to add a serviceable zone"
+        subtitle="Use “Draw zone” on the map to add a serviceable area; fees and surge apply per zone"
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            {can(role) ? (
+            {can('cities.manage') ? (
               <Button variant="secondary" onClick={() => setCityModalOpen(true)}>
                 <Plus className="size-4" /> Add city
               </Button>
@@ -91,7 +81,7 @@ export function ZonesView() {
       />
       <ErrorNote error={zones.error} />
       <div className="grid gap-4 xl:grid-cols-[1fr_380px]">
-        <MapView polygons={polygons} center={first ? { lng: first[0], lat: first[1] } : undefined} zoom={12} height={560} onReady={attachDraw} />
+        <MapView polygons={polygons} center={first ? { lng: first[0], lat: first[1] } : undefined} zoom={12} height={560} onDraw={can('zones.manage') ? onDraw : undefined} drawResetKey={drawReset} />
         <div className="flex flex-col gap-3">
           {!zones.isLoading && !zones.data?.length ? (
             <Card>

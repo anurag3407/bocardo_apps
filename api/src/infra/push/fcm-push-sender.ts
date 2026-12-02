@@ -22,7 +22,14 @@ export class FcmPushSender implements PushSender {
 
     const channel = message.channel ?? 'updates';
     const ringing = channel === 'orders' || channel === 'offers';
-    const data = { ...message.data, channel };
+    const call = channel === 'calls';
+    const data = {
+      ...message.data,
+      channel,
+      // data-only call pushes carry their own text for the app to render
+      ...(call ? { title: message.title, body: message.body } : {}),
+    };
+    const ttl = message.ttlSeconds ? message.ttlSeconds * 1000 : undefined;
     const invalidTokens: string[] = [];
     const messaging = getMessaging(this.app);
 
@@ -30,21 +37,29 @@ export class FcmPushSender implements PushSender {
       const batch = uniqueTokens.slice(offset, offset + FCM_MULTICAST_LIMIT);
       const res = await messaging.sendEachForMulticast({
         tokens: batch,
-        notification: { title: message.title, body: message.body },
+        // Android incoming calls are data-only: the app's background handler draws a full
+        // call notification with Answer/Decline instead of a plain banner.
+        ...(call ? {} : { notification: { title: message.title, body: message.body } }),
         data,
         android: {
           priority: 'high',
-          notification: {
-            channelId: channel,
-            sound: ringing ? 'order_ring' : 'default',
-          },
+          ...(ttl ? { ttl } : {}),
+          ...(call
+            ? {}
+            : {
+                notification: {
+                  channelId: channel,
+                  sound: ringing ? 'order_ring' : 'default',
+                },
+              }),
         },
         apns: {
           headers: { 'apns-priority': '10' },
           payload: {
             aps: {
-              sound: ringing ? 'order_ring.wav' : 'default',
-              ...(ringing ? { 'interruption-level': 'time-sensitive' } : {}),
+              ...(call ? { alert: { title: message.title, body: message.body } } : {}),
+              sound: ringing || call ? 'order_ring.wav' : 'default',
+              ...(ringing || call ? { 'interruption-level': 'time-sensitive' } : {}),
             },
           },
         },

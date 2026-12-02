@@ -246,8 +246,10 @@ export class AdminRidersQueryDto extends createZodDto(
     ...CursorFields,
     kycStatus: z.enum(['pending', 'approved', 'rejected', 'suspended']).optional(),
     online: z
-      .union([z.boolean(), z.string()])
-      .transform((v) => (typeof v === 'boolean' ? v : ['true', '1', 'yes', 'on'].includes(v.toLowerCase())))
+      .preprocess(
+        (v) => (typeof v === 'string' ? ['true', '1', 'yes', 'on'].includes(v.toLowerCase()) : v),
+        z.boolean(),
+      )
       .optional(),
     q: z.string().trim().max(40).optional(),
   }),
@@ -344,11 +346,158 @@ export class AdminUserPageDto extends createZodDto(Page(AdminUserSchema)) {}
 export class BlockUserDto extends createZodDto(
   z.object({ blocked: z.boolean(), reason: z.string().max(300).optional() }),
 ) {}
+export const AdminRoleSchema = z
+  .enum(['super_admin', 'ops', 'onboarding', 'support', 'finance', 'viewer'])
+  .meta({ id: 'AdminRoleKey' });
 export class GrantAdminDto extends createZodDto(
   z.object({
+    userId: z.uuid().optional(),
     email: z.email().optional(),
     phone: z.string().optional(),
-    adminRole: z.enum(['super_admin', 'ops', 'support', 'finance']).nullable(),
+    adminRole: AdminRoleSchema.nullable(),
+  }),
+) {}
+export class InviteAdminDto extends createZodDto(
+  z.object({
+    email: z.email(),
+    fullName: z.string().trim().min(2).max(80),
+    adminRole: AdminRoleSchema,
+  }),
+) {}
+export class InviteAdminResultDto extends createZodDto(
+  z.object({
+    userId: z.string(),
+    adminRole: AdminRoleSchema,
+    /** Only when a new login was created: shown once, the invitee must change it after signing in. */
+    temporaryPassword: z.string().nullable(),
+  }),
+) {}
+export const AdminAccountSchema = z
+  .object({
+    id: z.string(),
+    fullName: z.string().nullable(),
+    email: z.string().nullable(),
+    phone: z.string().nullable(),
+    adminRole: AdminRoleSchema,
+    mfaEnabled: z.boolean(),
+    lastSignInAt: z.string().nullable(),
+    createdAt: z.string(),
+  })
+  .meta({ id: 'AdminAccount' });
+export class AdminAccountListDto extends createZodDto(z.array(AdminAccountSchema)) {}
+
+export class AccessMatrixDto extends createZodDto(
+  z.object({
+    me: z.object({
+      userId: z.string(),
+      role: AdminRoleSchema.nullable(),
+      permissions: z.array(z.string()),
+    }),
+    roles: z.array(
+      z.object({
+        key: AdminRoleSchema,
+        label: z.string(),
+        description: z.string(),
+        permissions: z.array(z.string()),
+      }),
+    ),
+    permissions: z.array(z.object({ key: z.string(), group: z.string(), description: z.string() })),
+  }),
+) {}
+
+// ── Approvals inbox ────────────────────────────────────────────────────────
+export const ApprovalItemSchema = z
+  .object({
+    kind: z.enum(['restaurant', 'rider']),
+    id: z.string(),
+    name: z.string(),
+    subtitle: z.string(),
+    phone: z.string().nullable(),
+    cityName: z.string().nullable(),
+    submittedAt: z.string(),
+    waitingMinutes: z.number().int(),
+    /** Previously rejected and sent back in. */
+    resubmitted: z.boolean(),
+    /** Documents uploaded out of the ones the review checklist expects. */
+    documentsUploaded: z.number().int(),
+    documentsExpected: z.number().int(),
+  })
+  .meta({ id: 'ApprovalItem' });
+export class ApprovalsDto extends createZodDto(
+  z.object({
+    counts: z.object({
+      restaurants: z.number().int(),
+      riders: z.number().int(),
+      tickets: z.number().int(),
+      payoutsPending: z.number().int(),
+    }),
+    /** Oldest first: the queue is worked FIFO against the review SLA. */
+    items: z.array(ApprovalItemSchema),
+    slaHours: z.number().int(),
+  }),
+) {}
+export class ApprovalsQueryDto extends createZodDto(
+  z.object({
+    kind: z.enum(['restaurant', 'rider']).optional(),
+    cityId: z.uuid().optional(),
+  }),
+) {}
+
+// ── Analytics ──────────────────────────────────────────────────────────────
+export class AnalyticsQueryDto extends createZodDto(
+  z.object({
+    cityId: z.uuid().optional(),
+    days: z.coerce.number().int().refine((d) => [7, 14, 30, 90].includes(d)).default(14),
+  }),
+) {}
+export class AnalyticsDto extends createZodDto(
+  z.object({
+    days: z.number().int(),
+    totals: z.object({
+      orders: z.number().int(),
+      delivered: z.number().int(),
+      cancelled: z.number().int(),
+      gmvPaise: z.number().int(),
+      aovPaise: z.number().int(),
+      discountPaise: z.number().int(),
+      platformRevenuePaise: z.number().int(),
+      cancellationRate: z.number(),
+      avgDeliveryMinutes: z.number().nullable(),
+      activeCustomers: z.number().int(),
+      newCustomers: z.number().int(),
+      repeatCustomerRate: z.number(),
+      onlineShare: z.number(),
+    }),
+    /** Same metrics for the period before, for deltas. */
+    previous: z.object({
+      orders: z.number().int(),
+      gmvPaise: z.number().int(),
+      aovPaise: z.number().int(),
+      cancellationRate: z.number(),
+    }),
+    daily: z.array(
+      z.object({
+        date: z.string(),
+        orders: z.number().int(),
+        delivered: z.number().int(),
+        cancelled: z.number().int(),
+        gmvPaise: z.number().int(),
+      }),
+    ),
+    hourly: z.array(z.number().int()).length(24),
+    topRestaurants: z.array(
+      z.object({
+        id: z.string(),
+        name: z.string(),
+        orders: z.number().int(),
+        gmvPaise: z.number().int(),
+        ratingAvg: z.number(),
+      }),
+    ),
+    topDishes: z.array(
+      z.object({ name: z.string(), restaurantName: z.string(), quantity: z.number().int() }),
+    ),
+    cancellationReasons: z.array(z.object({ reason: z.string(), count: z.number().int() })),
   }),
 ) {}
 

@@ -108,6 +108,13 @@ ensure_edge() {
   fi
 
   docker compose -p bocardo-edge -f "$EDGE_COMPOSE" up -d --remove-orphans
+
+  # TURN relay for in-app calls (optional until $SHARED_DIR/turn.env exists)
+  if [[ -s "$SHARED_DIR/turn.env" ]]; then
+    docker compose --env-file "$SHARED_DIR/turn.env" -p bocardo-turn -f "$TURN_COMPOSE" up -d --remove-orphans
+  else
+    log "no $SHARED_DIR/turn.env — skipping TURN relay (calls fall back to peer-to-peer only)"
+  fi
 }
 
 # Every replica must be running, Docker-healthy and answer /health/ready (database reachable).

@@ -13,7 +13,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { createZodDto, ZodResponse } from 'nestjs-zod';
 import { z } from 'zod';
 import type { AuthUser } from '../../common/auth/auth-user';
-import { AdminRoles, CurrentUser, Roles } from '../../common/auth/decorators';
+import { Can, CurrentUser, Roles } from '../../common/auth/decorators';
 import { Idempotent } from '../../common/idempotency/idempotent.decorator';
 import { TicketDto, TicketSchema } from '../feedback/feedback.dto';
 import { LedgerService } from '../finance/ledger.service';
@@ -63,35 +63,35 @@ export class AdminPlatformController {
   ) {}
 
   // ── Geography ──────────────────────────────────────────────────────────
-  @AdminRoles('ops', 'support', 'finance')
+  @Can('zones.view')
   @Get('cities')
   @ZodResponse({ type: CityListDto })
   cities() {
     return this.geo.cities();
   }
 
-  @AdminRoles('super_admin')
+  @Can('cities.manage')
   @Post('cities')
   @ZodResponse({ type: CityDto, status: 201 })
   createCity(@CurrentUser() user: AuthUser, @Body() body: CreateCityDto) {
     return this.geo.createCity(user.id, body);
   }
 
-  @AdminRoles('ops', 'support', 'finance')
+  @Can('zones.view')
   @Get('zones')
   @ZodResponse({ type: ZoneListDto })
   zones(@Query() q: CityQueryDto) {
     return this.geo.zones(q.cityId);
   }
 
-  @AdminRoles('ops')
+  @Can('zones.manage')
   @Post('zones')
   @ZodResponse({ type: ZoneDto, status: 201 })
   createZone(@CurrentUser() user: AuthUser, @Body() body: CreateZoneDto) {
     return this.geo.createZone(user.id, body);
   }
 
-  @AdminRoles('ops')
+  @Can('zones.manage')
   @Patch('zones/:id')
   @ZodResponse({ type: ZoneDto })
   updateZone(
@@ -103,21 +103,21 @@ export class AdminPlatformController {
   }
 
   // ── Coupons ────────────────────────────────────────────────────────────
-  @AdminRoles('finance', 'ops')
+  @Can('coupons.view')
   @Get('coupons')
   @ZodResponse({ type: AdminCouponListDto })
   coupons() {
     return this.commerce.coupons();
   }
 
-  @AdminRoles('finance')
+  @Can('coupons.manage')
   @Post('coupons')
   @ZodResponse({ type: AdminCouponDto, status: 201 })
   createCoupon(@CurrentUser() user: AuthUser, @Body() body: CreateCouponDto) {
     return this.commerce.createCoupon(user.id, body);
   }
 
-  @AdminRoles('finance')
+  @Can('coupons.manage')
   @Patch('coupons/:id')
   @ZodResponse({ type: AdminCouponDto })
   updateCoupon(
@@ -129,14 +129,14 @@ export class AdminPlatformController {
   }
 
   // ── Payouts ────────────────────────────────────────────────────────────
-  @AdminRoles('finance')
+  @Can('payouts.view')
   @Get('payouts')
   @ZodResponse({ type: PayoutPageDto })
   payouts(@Query() q: PayoutsQueryDto) {
     return this.commerce.payouts(q);
   }
 
-  @AdminRoles('finance')
+  @Can('payouts.manage')
   @Post('payouts/run')
   @Idempotent()
   @ZodResponse({ type: RunPayoutsResultDto, status: 200 })
@@ -144,7 +144,7 @@ export class AdminPlatformController {
     return this.ledger.runPayouts(user.id);
   }
 
-  @AdminRoles('finance')
+  @Can('payouts.manage')
   @Post('payouts/:id/mark-paid')
   @ZodResponse({ type: PayoutPageDto, status: 200 })
   async markPaid(
@@ -157,14 +157,14 @@ export class AdminPlatformController {
   }
 
   // ── Support ────────────────────────────────────────────────────────────
-  @AdminRoles('support', 'ops')
+  @Can('tickets.view')
   @Get('tickets')
   @ZodResponse({ type: TicketPageDto })
   tickets(@Query() q: TicketsQueryDto) {
     return this.commerce.tickets(q);
   }
 
-  @AdminRoles('support')
+  @Can('tickets.manage')
   @Patch('tickets/:id')
   @ZodResponse({ type: TicketDto })
   updateTicket(
@@ -176,21 +176,21 @@ export class AdminPlatformController {
   }
 
   // ── Audit & config ─────────────────────────────────────────────────────
-  @AdminRoles('super_admin', 'finance')
+  @Can('audit.view')
   @Get('audit-logs')
   @ZodResponse({ type: AuditPageDto })
   auditLogs(@Query() q: AuditQueryDto) {
     return this.commerce.auditLogs(q);
   }
 
-  @AdminRoles('super_admin')
+  @Can('config.manage')
   @Get('app-config')
   @ZodResponse({ type: AppConfigListDto })
   appConfig() {
     return this.commerce.appConfig();
   }
 
-  @AdminRoles('super_admin')
+  @Can('config.manage')
   @Put('app-config/:key')
   @ZodResponse({ type: AppConfigEntryDto })
   setAppConfig(

@@ -1,13 +1,15 @@
+import { Image } from 'expo-image';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Alert, ScrollView, SectionList, StyleSheet, View } from 'react-native';
 import { useCatalogDetail } from '@/core/api/generated/catalog/catalog';
+import { useCouponsList } from '@/core/api/generated/promotions/promotions';
 import type { MenuItem } from '@/core/api/generated/model';
 import { CartBar } from '@/features/cart/CartBar';
 import { quantityOf, useCart } from '@/features/cart/cart-store';
 import { useDeliveryLocation } from '@/features/location/delivery-location-store';
 import { formatDistance, formatPaise } from '@/lib/format';
-import { Badge, Card, Chip, ErrorState, Icon, Loading, RatingBadge, Row, spacing, Text, useTheme, type IconName } from '@/ui';
+import { Badge, Card, Chip, ErrorState, Gradient, Icon, Loading, radius, RatingBadge, Row, spacing, Text, useTheme, type IconName } from '@/ui';
 import { ItemOptionsSheet, type ChosenOptions } from './ItemOptionsSheet';
 import { MenuItemRow } from './MenuItemRow';
 
@@ -27,6 +29,7 @@ export function RestaurantScreen() {
   const [vegOnly, setVegOnly] = useState(false);
   const [bestsellers, setBestsellers] = useState(false);
   const [customising, setCustomising] = useState<MenuItem | null>(null);
+  const coupons = useCouponsList({ restaurantId: id }, { query: { enabled: !!id, staleTime: 10 * 60_000 } });
 
   if (detail.isLoading) return <Loading />;
   if (detail.error || !detail.data) return <ErrorState error={detail.error} onRetry={() => detail.refetch()} />;
@@ -71,7 +74,16 @@ export function RestaurantScreen() {
         contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingBottom: 140 }}
         ListHeaderComponent={
           <View style={{ gap: spacing.lg, paddingTop: spacing.xs }}>
-            <Card style={{ gap: spacing.md }}>
+            <View style={styles.cover}>
+              {r.coverImageUrl ? (
+                <Image source={r.coverImageUrl} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} />
+              ) : (
+                <Gradient name="hero" style={StyleSheet.absoluteFill} />
+              )}
+              <Gradient name="scrim" vertical style={styles.coverScrim} />
+              {r.logoUrl ? <Image source={r.logoUrl} style={[styles.logo, { borderColor: t.surfaceRaised }]} contentFit="cover" /> : null}
+            </View>
+            <Card style={{ gap: spacing.md, marginTop: -spacing.xxxl }}>
               <View style={{ gap: spacing.xs }}>
                 <Row justify="space-between" gap={spacing.md}>
                   <Text variant="title" style={{ flex: 1 }}>{r.name}</Text>
@@ -94,6 +106,23 @@ export function RestaurantScreen() {
                 {r.isVegOnly ? <Fact icon="leaf" color={t.veg} text="Pure vegetarian kitchen" /> : null}
               </View>
             </Card>
+
+            {coupons.data?.length ? (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.sm }}>
+                {coupons.data.map((c) => (
+                  <View key={c.id} style={[styles.offer, { backgroundColor: t.accentSoft, borderColor: t.accent }]}>
+                    <Icon name="pricetag" size={18} color={t.accent} />
+                    <View>
+                      <Text variant="label" color={t.accentText} style={{ fontWeight: '800' }}>
+                        {c.discountType === 'percent' ? `${c.discountValue}% OFF` : `${formatPaise(c.discountValue)} OFF`}
+                        {c.maxDiscountPaise ? ` up to ${formatPaise(c.maxDiscountPaise)}` : ''}
+                      </Text>
+                      <Text variant="caption" muted>Use {c.code}{c.minOrderPaise ? ` · above ${formatPaise(c.minOrderPaise)}` : ''}</Text>
+                    </View>
+                  </View>
+                ))}
+              </ScrollView>
+            ) : null}
 
             {notice ? (
               <View style={[styles.notice, { backgroundColor: t.dangerSoft }]}>
@@ -150,6 +179,10 @@ function Fact({ icon, color, text }: { icon: IconName; color: string; text: stri
 }
 
 const styles = StyleSheet.create({
+  cover: { height: 176, marginHorizontal: -spacing.lg, marginTop: -spacing.xs, overflow: 'hidden' },
+  coverScrim: { position: 'absolute', left: 0, right: 0, bottom: 0, height: '70%' },
+  logo: { position: 'absolute', right: spacing.lg + spacing.md, bottom: spacing.xxxl + spacing.md, width: 56, height: 56, borderRadius: radius.md, borderWidth: 3 },
+  offer: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.md, borderWidth: 1, borderStyle: 'dashed' },
   dashed: { borderTopWidth: 1, borderStyle: 'dashed' },
   notice: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.lg, borderRadius: 14 },
   sectionHeader: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm, paddingTop: spacing.xl, marginTop: spacing.sm, borderTopWidth: 8, marginHorizontal: -spacing.lg, paddingHorizontal: spacing.lg },

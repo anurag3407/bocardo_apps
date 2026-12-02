@@ -9,7 +9,7 @@ export const ProfileSchema = z
     email: z.string().nullable(),
     avatarUrl: z.string().nullable(),
     roles: z.array(z.enum(['customer', 'restaurant', 'rider', 'admin'])),
-    adminRole: z.enum(['super_admin', 'ops', 'support', 'finance']).nullable(),
+    adminRole: z.enum(['super_admin', 'ops', 'onboarding', 'support', 'finance', 'viewer']).nullable(),
   })
   .meta({ id: 'Profile' });
 

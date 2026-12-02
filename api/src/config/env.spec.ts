@@ -15,8 +15,9 @@ const prodBase = {
   RAZORPAY_KEY_ID: 'rzp_live_123',
   RAZORPAY_KEY_SECRET: 'rzp-secret',
   RAZORPAY_WEBHOOK_SECRET: 'rzp-webhook',
-  TELEPHONY_PROVIDER: 'exotel',
-  TELEPHONY_WEBHOOK_TOKEN: 'tel-token',
+  TELEPHONY_PROVIDER: 'none',
+  TURN_URLS: 'turn:turn.example.com:3478?transport=udp',
+  TURN_SECRET: 'turn-secret',
   OTP_HUMAN_CHECK: 'required',
   SUPABASE_SEND_SMS_HOOK_SECRET: 'v1,whsec_test',
   SMS_PROVIDER: 'msg91',
@@ -28,7 +29,21 @@ describe('loadEnv', () => {
   it('allows dev defaults in development', () => {
     const env = loadEnv({ NODE_ENV: 'development' });
     expect(env.SMS_PROVIDER).toBe('log');
-    expect(env.TELEPHONY_PROVIDER).toBe('direct');
+    expect(env.TELEPHONY_PROVIDER).toBe('none');
+  });
+
+  it('accepts in-app calling without any telephony provider in strict production', () => {
+    expect(loadEnv(prodBase).TELEPHONY_PROVIDER).toBe('none');
+  });
+
+  it('requires a TURN relay in strict production', () => {
+    expect(() => loadEnv({ ...prodBase, TURN_URLS: '' })).toThrow(/TURN_URLS/);
+  });
+
+  it('requires a webhook token when a PSTN provider is configured', () => {
+    expect(() => loadEnv({ ...prodBase, TELEPHONY_PROVIDER: 'exotel' })).toThrow(
+      /TELEPHONY_WEBHOOK_TOKEN/,
+    );
   });
 
   it('rejects SMS_PROVIDER=log in strict production', () => {

@@ -14,19 +14,53 @@ import type {
   SearchResultDto,
 } from './catalog.dto';
 import { MenuRepository } from './menu.repository';
+import { PopularityService } from './popularity.service';
+import { scoreRestaurant, EMPTY_TASTE } from './recommendation-scoring';
 import {
   estimateDeliveryMinutes,
   restaurantAvailability,
   type Availability,
 } from './restaurant-availability';
 
-type CachedRestaurant = Omit<
+/** KYC/bank fields never enter the shared cache: smaller entries and no PII in Redis. */
+const PRIVATE_FIELDS = [
+  'fssai_license',
+  'fssai_document_path',
+  'pan_number',
+  'pan_document_path',
+  'gstin',
+  'gst_document_path',
+  'legal_entity_name',
+  'owner_name',
+  'owner_phone',
+  'owner_email',
+  'bank_account_number',
+  'bank_ifsc',
+  'bank_beneficiary_name',
+  'bank_name',
+  'bank_cheque_document_path',
+  'rejection_reason',
+  'verified_by',
+  'phone',
+  'email',
+] as const;
+
+export type CachedRestaurant = Omit<
   Restaurant,
-  'busy_until' | 'created_at' | 'updated_at' | 'last_heartbeat_at'
+  | 'busy_until'
+  | 'created_at'
+  | 'updated_at'
+  | 'last_heartbeat_at'
+  | 'verified_at'
+  | 'submitted_at'
+  | 'fssai_expiry_date'
+  | (typeof PRIVATE_FIELDS)[number]
 > & {
   busy_until: string | null;
   hours: OpeningSlot[];
   timezone: string;
+  /** When it went live (verified_at, else created_at); drives the "New on Bocardo" row. */
+  live_since?: string;
 };
 
 const NEARBY_TTL_S = 60;
@@ -40,18 +74,26 @@ export class CatalogService {
     private readonly zones: ZonesService,
     private readonly menus: MenuRepository,
     private readonly cache: CatalogCache,
+    private readonly popularity: PopularityService,
   ) {}
 
-  async nearby(q: NearbyQueryDto) {
-    const zone = await this.zones.locate(q.lat, q.lng);
-    if (!zone) return { serviceable: false, restaurants: [], cuisines: [] };
-
-    const candidates = await this.candidatesNear(q.lat, q.lng);
+  /** Restaurants that deliver to the exact point, as cards; null when the point isn't serviced. */
+  async deliverableCards(lat: number, lng: number) {
+    const zone = await this.zones.locate(lat, lng);
+    if (!zone) return null;
+    const candidates = await this.candidatesNear(lat, lng);
     const now = new Date();
-    let cards = candidates
-      .map((r) => this.toCard(r, q.lat, q.lng, now))
+    const rows = candidates
+      .map((r) => ({ row: r, card: this.toCard(r, lat, lng, now) }))
       // the geohash cell is coarse; re-check the exact radius from the real point
-      .filter((c, i) => c.distanceM <= candidates[i].delivery_radius_m);
+      .filter(({ row, card }) => card.distanceM <= row.delivery_radius_m);
+    return { rows: rows.map((r) => r.row), cards: rows.map((r) => r.card) };
+  }
+
+  async nearby(q: NearbyQueryDto) {
+    const found = await this.deliverableCards(q.lat, q.lng);
+    if (!found) return { serviceable: false, restaurants: [], cuisines: [] };
+    let cards = found.cards;
 
     const cuisines = [...new Set(cards.flatMap((c) => c.cuisines))].sort();
     if (q.cuisine)
@@ -60,6 +102,23 @@ export class CatalogService {
       );
     if (q.vegOnly) cards = cards.filter((c) => c.isVegOnly);
 
+    if (q.sort === 'relevance') {
+      const pop = await this.popularity.forPoint(q.lat, q.lng, found.rows.map((r) => r.id));
+      const max = Math.max(0, ...Object.values(pop.restaurantOrders));
+      const scored = cards.map((c) => ({
+        c,
+        s: scoreRestaurant(
+          { ...c, recentOrders: pop.restaurantOrders[c.id] ?? 0 },
+          max,
+          EMPTY_TASTE,
+        ),
+      }));
+      return {
+        serviceable: true,
+        restaurants: scored.sort((a, b) => b.s - a.s).map((x) => x.c),
+        cuisines,
+      };
+    }
     return { serviceable: true, restaurants: sortCards(cards, q.sort), cuisines };
   }
 
@@ -199,11 +258,26 @@ export class CatalogService {
         .limit(NEARBY_LIMIT)
         .execute();
       const hours = await this.hoursFor(rows.map((r) => r.id));
-      return rows.map(({ created_at: _c, updated_at: _u, last_heartbeat_at: _h, ...r }) => ({
-        ...r,
-        busy_until: r.busy_until?.toISOString() ?? null,
-        hours: hours.get(r.id) ?? [],
-      }));
+      return rows.map(
+        ({
+          created_at,
+          updated_at: _u,
+          last_heartbeat_at: _h,
+          verified_at,
+          submitted_at: _s,
+          fssai_expiry_date: _f,
+          ...r
+        }) => {
+          const pub: Record<string, unknown> = { ...r };
+          for (const f of PRIVATE_FIELDS) delete pub[f];
+          return {
+            ...(pub as Omit<typeof r, (typeof PRIVATE_FIELDS)[number]>),
+            busy_until: r.busy_until?.toISOString() ?? null,
+            hours: hours.get(r.id) ?? [],
+            live_since: (verified_at ?? created_at).toISOString(),
+          };
+        },
+      );
     });
   }
 
@@ -224,7 +298,7 @@ export class CatalogService {
     return map;
   }
 
-  private toCard(r: CachedRestaurant, lat: number, lng: number, now: Date) {
+  toCard(r: CachedRestaurant, lat: number, lng: number, now: Date) {
     const distanceM = haversineMeters({ lat, lng }, r);
     const availability = restaurantAvailability(
       {

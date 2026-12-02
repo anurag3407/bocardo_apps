@@ -159,17 +159,19 @@ QSTASH_CURRENT_SIGNING_KEY=...
 QSTASH_NEXT_SIGNING_KEY=...
 
 FIREBASE_SERVICE_ACCOUNT_BASE64=...
-GEO_PROVIDER=mapbox
-MAPBOX_ACCESS_TOKEN=...
+GEO_PROVIDER=google
+GOOGLE_MAPS_API_KEY=...        # server key, restricted to the VPS IP
+MAPS_ROUTING_TIER=essentials
+TURN_URLS=turn:turn.bocardo.in:3478?transport=udp,turn:turn.bocardo.in:3478?transport=tcp
+TURN_SECRET=...                # same value as in shared/turn.env
 RAZORPAY_KEY_ID=...
 RAZORPAY_KEY_SECRET=...
 RAZORPAY_WEBHOOK_SECRET=...
-TELEPHONY_WEBHOOK_TOKEN=...
 SUPABASE_SEND_SMS_HOOK_SECRET=...
 
 # while real providers are not live yet (same as Render today):
 ALLOW_DEV_FALLBACKS=true
-TELEPHONY_PROVIDER=direct
+TELEPHONY_PROVIDER=none
 SMS_PROVIDER=log
 OTP_HUMAN_CHECK=optional
 ```
@@ -189,6 +191,35 @@ values, because Compose would treat it as variable interpolation.
 | `API_HEAP_MB` | `384` | `384` (keep about 75% of the memory limit) |
 | `DRAIN_SECONDS` | `15` | `15` |
 | `RUN_DB_MIGRATIONS` | `true` | off |
+
+### TURN relay for in-app calls
+
+Calls connect phone-to-phone; when carrier NAT blocks that, audio relays through coturn on the
+same VPS. Point a DNS record `turn.bocardo.in` (A, **not proxied**) at the VPS, then create
+`/opt/bocardo/shared/turn.env` (chmod 600):
+
+```
+TURN_SECRET=<openssl rand -hex 32 — the same value as TURN_SECRET in api.env>
+TURN_REALM=bocardo.in
+TURN_EXTERNAL_IP=<the VPS public IPv4>
+```
+
+The next deploy starts `bocardo-coturn` (host network). `bootstrap-vps.sh` opens 3478/udp+tcp
+and the relay range 49160–49400/udp; on an existing server run those `ufw allow` lines once.
+Without `turn.env` the deploy skips the relay and calls work only where a direct path exists.
+
+### Google Maps keys
+
+Create three restricted keys in Google Cloud (Maps Platform):
+
+| Key | Restriction | APIs | Where |
+|---|---|---|---|
+| server | IP address of the VPS | Routes, Geocoding, Places (New) | `GOOGLE_MAPS_API_KEY` in `api.env` |
+| android | Android apps: package + signing SHA-1 for each of the 3 apps | Maps SDK for Android | EAS env `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` |
+| console | HTTP referrer `https://admin.bocardo.in/*` | Maps JavaScript API | GitHub variable `ADMIN_GOOGLE_MAPS_API_KEY` |
+
+Set daily quotas on each API in the console as a hard budget, on top of the API's own
+`MAPS_DAILY_*` caps.
 
 ## 4. First deploy
 
