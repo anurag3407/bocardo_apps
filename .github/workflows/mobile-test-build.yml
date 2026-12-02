@@ -29,13 +29,12 @@ concurrency:
 jobs:
   build:
     name: Test APK · ${{ matrix.app }}
-    if: ${{ github.event_name == 'push' || inputs.app == 'all' || format('{0}-app', inputs.app) == matrix.app }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        app: [customer-app, restaurant-app, rider-app]
+        app: ${{ (github.event_name == 'push' || inputs.app == 'all') && fromJSON('["customer-app","restaurant-app","rider-app"]') || fromJSON(format('["{0}-app"]', inputs.app)) }}
     steps:
       - uses: actions/checkout@v4
 
