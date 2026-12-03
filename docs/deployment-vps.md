@@ -360,6 +360,111 @@ every server.
   one, set DNS, and re-run the deploy. The only thing worth keeping is the `bocardo-edge_caddy_data`
   volume (TLS certificates), and Caddy simply re-issues them if it is lost.
 
+## 9a. Security hardening checklist (audit 2026-12-03)
+
+These live in GitHub and Google Cloud settings, not in the repo, so a push cannot apply them.
+Run them once from your own machine (`gh` and `gcloud` logged in as the owner).
+
+**Before real users: real SMS for OTPs.** While `ALLOW_DEV_FALLBACKS=true` and `SMS_PROVIDER=log`,
+every login code goes to `DEV_OTP_WEBHOOK_URL`, so whoever can read that webhook can sign in as
+anyone. The same flag also skips the strict production checks (admin MFA, OTP human check, mock
+payments). Configure MSG91 or Twilio, then remove `ALLOW_DEV_FALLBACKS`, `DEV_OTP_WEBHOOK_URL` and
+`OTP_HUMAN_CHECK=optional` from `API_ENV_FILE`, delete the `DEV_OTP_WEBHOOK_URL` secret, and redeploy.
+The API refuses to boot until every strict check passes, so a bad config never goes live.
+
+**Only `main` may deploy to production.** Otherwise the "ref" input of a manual run, or any branch,
+can release to the VPS:
+
+```bash
+R=anurag3407/bocardo_apps
+gh api -X PUT repos/$R/environments/production \
+  --input - <<<'{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}'
+gh api -X POST repos/$R/environments/production/deployment-branch-policies -f name=main -f type=branch
+```
+
+**No force-push or deletion of `main`.** Not "require a pull request": `mobile-release.yml` pushes its
+version-bump commit straight to `main`.
+
+```bash
+gh api -X POST repos/$R/rulesets --input - <<'JSON'
+{"name":"protect main","target":"branch","enforcement":"active",
+ "conditions":{"ref_name":{"include":["refs/heads/main"],"exclude":[]}},
+ "rules":[{"type":"deletion"},{"type":"non_fast_forward"}]}
+JSON
+```
+
+**SSH and RDP closed to the internet on the API VM.** `default-allow-ssh` / `default-allow-rdp` are open
+to `0.0.0.0/0` and shared with the project's other VMs, so these rules apply only to the `bocardo-api`
+tag. SSH-in-browser and `gcloud compute ssh --tunnel-through-iap` keep working (they come from the
+IAP range), and the serial console remains as a fallback. Deploys do not use SSH at all.
+
+```bash
+gcloud compute firewall-rules create bocardo-api-allow-ssh-iap --project bocardo --network default \
+  --direction INGRESS --priority 900 --action ALLOW --rules tcp:22 \
+  --source-ranges 35.235.240.0/20 --target-tags bocardo-api
+gcloud compute firewall-rules create bocardo-api-deny-ssh-rdp --project bocardo --network default \
+  --direction INGRESS --priority 1000 --action DENY --rules tcp:22,tcp:2222,tcp:3389 \
+  --source-ranges 0.0.0.0/0 --target-tags bocardo-api
+```
+
+**TURN relay (in-app calls behind carrier NAT).** Add the `TURN_SECRET` secret (`openssl rand -hex 32`),
+then open the relay ports on the VM:
+
+```bash
+gcloud compute firewall-rules create bocardo-api-allow-turn --project bocardo --network default \
+  --direction INGRESS --action ALLOW --rules udp:3478,tcp:3478,udp:49160-49400 \
+  --source-ranges 0.0.0.0/0 --target-tags bocardo-api
+```
+
+**A least-privilege identity for the VM.** It runs as the default compute service account (usually
+project Editor). A container compromise or SSRF can read its token from the metadata server. The VM
+needs no Google API access (the Maps key is an API key), so give it an account with no roles. This
+needs a stop/start, about one minute of downtime, so do it at a quiet hour:
+
+```bash
+gcloud iam service-accounts create bocardo-vm --project bocardo --display-name "Bocardo API VM (no roles)"
+gcloud compute instances stop bocardo-api-prod --zone asia-south1-a --project bocardo
+gcloud compute instances set-service-account bocardo-api-prod --zone asia-south1-a --project bocardo \
+  --service-account bocardo-vm@bocardo.iam.gserviceaccount.com --scopes logging-write,monitoring-write
+gcloud compute instances start bocardo-api-prod --zone asia-south1-a --project bocardo
+```
+
+**Android Maps key.** In Google Cloud → Credentials, restrict "Bocardo Android apps (Maps SDK)" to the
+three package names plus the release keystore's SHA-1 (`keytool -list -v -keystore release.keystore`).
+
+**Status after the 2026-12-03 hardening pass**
+
+Done:
+- DNS (Cloudflare, DNS-only): `admin.bocardo.in` and `turn.bocardo.in` → the VM's static IP `bocardo-api-ip`.
+  `api.bocardo.in` stays DNS-only on purpose. Proxying it through Cloudflare would make every client
+  look like a Cloudflare IP to the per-IP OTP and rate limits, unless Caddy is taught `trusted_proxies`.
+- GCP firewall: `bocardo-api-allow-turn`, `bocardo-api-allow-ssh-iap` (SSH only from IAP) and
+  `bocardo-api-deny-ssh-rdp`, all scoped to the `bocardo-api` tag. Shell: `gcloud compute ssh
+  bocardo-api-prod --zone asia-south1-a --tunnel-through-iap` (works over 443, also on networks
+  that block 22).
+- Host: containers blocked from the metadata server (`docker-block-metadata.service`), X11 forwarding
+  off, TURN ports open in ufw. Updates + reboot run from the `bocardo-maint` timer at 03:00 IST.
+- Secrets: `API_ENV_FILE` without comment lines (one held the DB password), CORS limited to
+  `bocardo.in`, `www.bocardo.in` and `admin.bocardo.in`, `TELEPHONY_PROVIDER=none` (the apps call over
+  in-app VoIP), pinned `DEPLOY_SECRET`. `ADMIN_ENV_FILE` without the unused `ADMIN_EMAIL`/`ADMIN_PASSWORD`.
+  `TURN_SECRET`, `TURN_URLS` and `TURN_EXTERNAL_IP` set. R2 keys stored (`R2_ACCESS_KEY_ID`,
+  `R2_SECRET_ACCESS_KEY`, `R2_ENDPOINT`).
+- Backups of the pre-change env files: `/opt/bocardo/shared/*.bak-20261203` (delete once happy).
+
+Still to do (needs the owner):
+- **Real SMS.** OTPs go to an ntfy.sh topic (public service: whoever has the topic URL reads every code).
+  Switch `SMS_PROVIDER` to `msg91` once the DLT template is approved, then drop `ALLOW_DEV_FALLBACKS`,
+  `OTP_HUMAN_CHECK=optional` and the `DEV_OTP_WEBHOOK_URL` secret.
+- **Rotate the database password** (Supabase → Database → Reset password). It sat in a comment in the
+  env file. Then update `DATABASE_URL` in `API_ENV_FILE` and the `SUPABASE_DB_URL` secret, and redeploy.
+- **Enable R2** (Cloudflare dashboard → R2 → enable/add billing). Then create a bucket (e.g.
+  `bocardo-apks`), connect a custom domain (e.g. `downloads.bocardo.in`), and set the repository
+  variables `R2_BUCKET` and `APK_PUBLIC_BASE_URL=https://downloads.bocardo.in`. From the next release,
+  `publish-apk.sh` uploads there and `/app-config` points the apps at it.
+- **VM identity:** move off the default compute service account (commands above). The metadata block
+  already stops containers from using it.
+- **Region:** the database (Seoul) and VM (Mumbai) are ~130 ms apart. Co-locate them.
+
 ## 10. Troubleshooting
 
 | Symptom | Cause / fix |

@@ -14,6 +14,8 @@ if [[ -z "$target" ]]; then
   [[ -n "$target" ]] || die "no earlier release than $current"
 fi
 
+[[ "$target" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || die "'$target' is not an image tag"
+
 docker image inspect "$IMAGE:$target" >/dev/null 2>&1 ||
   die "image $IMAGE:$target was pruned; redeploy that commit from the Actions tab instead"
 

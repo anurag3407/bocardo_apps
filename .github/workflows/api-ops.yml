@@ -36,7 +36,7 @@ jobs:
     environment: production
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.event.repository.default_branch }}
 
@@ -48,7 +48,7 @@ jobs:
         if: inputs.action == 'rollback'
         env:
           RELEASE: ${{ inputs.release }}
-        run: deploy/scripts/rollback.sh $RELEASE
+        run: deploy/scripts/rollback.sh "$RELEASE"
 
       - name: Write host config from secrets
         if: inputs.action == 'redeploy'
@@ -58,6 +58,14 @@ jobs:
           DEV_OTP_WEBHOOK_URL: ${{ secrets.DEV_OTP_WEBHOOK_URL }}
           FIREBASE_SERVICE_ACCOUNT_BASE64: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_BASE64 }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          # keep in step with api-deploy.yml, or a redeploy silently drops these from api.env
+          GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
+          GEO_PROVIDER: ${{ vars.GEO_PROVIDER }}
+          MAPS_ROUTING_TIER: ${{ vars.MAPS_ROUTING_TIER }}
+          TURN_SECRET: ${{ secrets.TURN_SECRET }}
+          TURN_URLS: ${{ vars.TURN_URLS }}
+          TURN_EXTERNAL_IP: ${{ vars.TURN_EXTERNAL_IP }}
+          ADMIN_DOMAIN: ${{ vars.ADMIN_DOMAIN }}
           API_DOMAIN: ${{ vars.API_DOMAIN }}
           ACME_EMAIL: ${{ vars.ACME_EMAIL }}
           API_REPLICAS: ${{ vars.API_REPLICAS }}

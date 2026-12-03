@@ -107,6 +107,32 @@ else
   systemctl restart ssh 2>/dev/null || systemctl restart sshd
 fi
 
+# X11 forwarding is never needed on a server
+echo 'X11Forwarding no' >/etc/ssh/sshd_config.d/30-bocardo-hardening.conf
+sshd -t && { systemctl reload ssh 2>/dev/null || systemctl reload sshd; }
+
+log "block containers from the cloud metadata server"
+# On GCE/AWS/etc. 169.254.169.254 hands out the VM's service-account credentials. Nothing in a
+# container needs it, so a compromised container (or an SSRF in the API) must not reach it.
+cat >/etc/systemd/system/docker-block-metadata.service <<'UNIT'
+[Unit]
+Description=Block Docker containers from the cloud metadata server (service-account tokens)
+After=docker.service
+Requires=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'iptables -C DOCKER-USER -d 169.254.169.254/32 -j DROP 2>/dev/null || iptables -I DOCKER-USER -d 169.254.169.254/32 -j DROP'
+ExecStop=/bin/sh -c 'iptables -D DOCKER-USER -d 169.254.169.254/32 -j DROP 2>/dev/null || true'
+
+[Install]
+WantedBy=docker.service multi-user.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now docker-block-metadata.service
+
 log "firewall"
 sed -i 's/DEFAULT_FORWARD_POLICY="DROP"/DEFAULT_FORWARD_POLICY="ACCEPT"/' /etc/default/ufw
 ufw default deny incoming

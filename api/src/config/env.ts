@@ -32,6 +32,18 @@ export const envSchema = z
     PORT: z.coerce.number().int().default(4000),
     API_PUBLIC_URL: z.string().url().default('http://localhost:4000'),
     CORS_ORIGINS: z.string().default('http://localhost:3000'),
+    /**
+     * Serve Swagger UI at /docs and the spec at /docs-json. Off by default in production: the
+     * apps build their clients from openapi.json in the repo, and a public map of every endpoint
+     * only helps attackers.
+     */
+    API_DOCS_PUBLIC: envBoolean.optional(),
+    /**
+     * Reverse-proxy hops in front of the API whose X-Forwarded-For we trust. 1 = Caddy, which
+     * replaces any client-sent X-Forwarded-For. Raise it only if another proxy (e.g. a load
+     * balancer) is added in front of Caddy; request.ip feeds the rate limits and OTP abuse checks.
+     */
+    TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(1),
     /** Server secret for derived values (delivery OTPs). Rotate with care: in-flight OTPs change. */
     APP_SECRET: z.string().min(16).default('dev-only-insecure-app-secret'),
     /**

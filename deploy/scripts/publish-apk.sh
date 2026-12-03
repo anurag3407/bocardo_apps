@@ -35,6 +35,31 @@ fi
 
 APK_URL="https://${API_DOMAIN}/releases/${FILE_NAME}"
 
+# Optional: serve APKs from Cloudflare R2 (free egress, CDN) instead of the VPS. ~190 MB per download
+# otherwise leaves the VPS as paid egress and competes with API traffic. Enabled when all of
+# R2_ENDPOINT, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and APK_PUBLIC_BASE_URL are set.
+# The VPS copy above stays as a fallback for /releases/ links already in the wild.
+if [[ -n "${R2_BUCKET:-}" && -n "${R2_ENDPOINT:-}" && -n "${R2_ACCESS_KEY_ID:-}" && -n "${R2_SECRET_ACCESS_KEY:-}" && -n "${APK_PUBLIC_BASE_URL:-}" ]]; then
+  [[ "$APK_PUBLIC_BASE_URL" =~ ^https://[A-Za-z0-9.-]+(/[A-Za-z0-9._/-]*)?$ ]] || die "APK_PUBLIC_BASE_URL must be an https URL"
+  [[ "$R2_BUCKET" =~ ^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$ ]] || die "R2_BUCKET '$R2_BUCKET' is not a bucket name"
+  r2_put() {
+    # credentials reach the container through the environment, never argv
+    AWS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID" AWS_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY" docker run --rm \
+      -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_DEFAULT_REGION=auto \
+      -e AWS_REQUEST_CHECKSUM_CALCULATION=when_required -e AWS_RESPONSE_CHECKSUM_VALIDATION=when_required \
+      -v "$RELEASES_DIR:/data:ro" amazon/aws-cli:2.43.2 \
+      s3 cp "/data/$1" "s3://$R2_BUCKET/$1" --endpoint-url "$R2_ENDPOINT" \
+      --content-type application/vnd.android.package-archive --cache-control "$2" --only-show-errors
+  }
+  r2_put "$FILE_NAME" "public, max-age=31536000, immutable" || die "upload of $FILE_NAME to R2 failed"
+  r2_put "$LATEST_NAME" "public, max-age=300" || die "upload of $LATEST_NAME to R2 failed"
+  APK_URL="${APK_PUBLIC_BASE_URL%/}/${FILE_NAME}"
+  log "uploaded ${FILE_NAME} to R2 bucket ${R2_BUCKET}"
+fi
+# the VPS copy is checked through local Caddy; an R2 URL is checked over the internet
+resolve=()
+[[ "$APK_URL" == "https://${API_DOMAIN}/"* ]] && resolve=(--resolve "${API_DOMAIN}:443:127.0.0.1")
+
 read_secret() {
   local name="$1"
   local line value
@@ -96,24 +121,30 @@ if (cfg.latestVersion !== process.argv[2] || cfg.apkUrl !== process.argv[3]) {
 
 PAYLOAD="$(json_payload "$APP" "$VERSION" "$VERSION_CODE" "$APK_URL" "$FORCE" "$RELEASE_NOTES")"
 
+# Private temp files: the secret goes to curl through a header file, not argv (visible in `ps`).
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+chmod 700 "$work"
+printf 'x-deploy-secret: %s\n' "$DEPLOY_SECRET" >"$work/headers"
+
 # Wait up to 240s in case a concurrent API · deploy is reloading Caddy or swapping containers
 deadline=$((SECONDS + 240))
 while (( SECONDS < deadline )); do
-  if curl -fsI --resolve "${API_DOMAIN}:443:127.0.0.1" "$APK_URL" >/dev/null 2>&1; then
+  if curl -fsI "${resolve[@]}" "$APK_URL" >/dev/null 2>&1; then
     break
   fi
   sleep 3
 done
-curl -fsI --resolve "${API_DOMAIN}:443:127.0.0.1" "$APK_URL" >/dev/null || die "APK not reachable at $APK_URL"
+curl -fsI "${resolve[@]}" "$APK_URL" >/dev/null || die "APK not reachable at $APK_URL"
 
 deadline=$((SECONDS + 240))
 status=""
 while (( SECONDS < deadline )); do
-  status="$(curl -sS -o /tmp/publish-apk-resp.json -w '%{http_code}' \
+  status="$(curl -sS -o "$work/resp.json" -w '%{http_code}' \
     --resolve "${API_DOMAIN}:443:127.0.0.1" \
     -X POST "https://${API_DOMAIN}/internal/releases" \
     -H 'content-type: application/json' \
-    -H "x-deploy-secret: ${DEPLOY_SECRET}" \
+    -H "@$work/headers" \
     -d "$PAYLOAD" || true)"
   if [[ "$status" == "200" || "$status" == "201" ]]; then
     break
@@ -121,10 +152,9 @@ while (( SECONDS < deadline )); do
   sleep 3
 done
 if [[ "$status" != "200" && "$status" != "201" ]]; then
-  cat /tmp/publish-apk-resp.json >&2 || true
+  cat "$work/resp.json" >&2 || true
   die "POST /internal/releases failed with HTTP $status"
 fi
-rm -f /tmp/publish-apk-resp.json
 
 # Verify live public /app-config endpoint returns the newly published version
 cfg_json="$(curl -fsS --resolve "${API_DOMAIN}:443:127.0.0.1" "https://${API_DOMAIN}/app-config/${APP}")"

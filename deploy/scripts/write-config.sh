@@ -15,12 +15,30 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 : "${API_DOMAIN:?set the API_DOMAIN repository variable}"
 : "${ACME_EMAIL:?set the ACME_EMAIL repository variable}"
 
+# deploy.env is `source`d by bash (lib.sh) and the domains land in the Caddyfile, so only accept
+# values of the expected shape: a repository variable must never become shell or Caddy syntax.
+check() { [[ -z "$2" || "$2" =~ $3 ]] || die "$1='$2' is not valid (expected $3)"; }
+check API_DOMAIN "$API_DOMAIN" '^[A-Za-z0-9.-]+$'
+check ADMIN_DOMAIN "${ADMIN_DOMAIN:-}" '^[A-Za-z0-9.-]+$'
+check ACME_EMAIL "$ACME_EMAIL" '^[^[:space:]@\$`"'"'"';]+@[A-Za-z0-9.-]+$'
+check API_REPLICAS "${API_REPLICAS:-}" '^[1-9][0-9]?$'
+check API_MEMORY_LIMIT "${API_MEMORY_LIMIT:-}" '^[0-9]+[kmgKMG]?$'
+check API_CPUS "${API_CPUS:-}" '^[0-9]+(\.[0-9]+)?$'
+check API_HEAP_MB "${API_HEAP_MB:-}" '^[0-9]+$'
+check DRAIN_SECONDS "${DRAIN_SECONDS:-}" '^[0-9]+$'
+
 mkdir -p "$SHARED_DIR" "$STATE_DIR"
 umask 077
 
 if [[ -n "${API_ENV_FILE:-}" ]]; then
+  # Keep the host's DEPLOY_SECRET across a rewrite unless the secret supplies one: the running API
+  # and publish-apk.sh must agree on it, and regenerating it on every write broke APK publishing.
+  old_deploy_secret="$(grep -E '^DEPLOY_SECRET=' "$SHARED_DIR/api.env" 2>/dev/null | tail -n1 || true)"
   # strip CRLF from values pasted on Windows/macOS editors
   printf '%s\n' "$API_ENV_FILE" | tr -d '\r' >"$SHARED_DIR/api.env.tmp"
+  if [[ -n "$old_deploy_secret" ]] && ! grep -q '^DEPLOY_SECRET=' "$SHARED_DIR/api.env.tmp"; then
+    printf '%s\n' "$old_deploy_secret" >>"$SHARED_DIR/api.env.tmp"
+  fi
   mv -f "$SHARED_DIR/api.env.tmp" "$SHARED_DIR/api.env"
   log "api.env updated from the API_ENV_FILE secret"
 elif [[ -s "$SHARED_DIR/api.env" ]]; then

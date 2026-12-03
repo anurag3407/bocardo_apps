@@ -26,7 +26,7 @@ async function bootstrap() {
   const openApiOnly = Boolean(process.env.OPENAPI_ONLY);
 
   const adapter = new FastifyAdapter({
-    trustProxy: true,
+    trustProxy: env.TRUST_PROXY_HOPS,
     bodyLimit: 1024 * 1024,
     requestIdHeader: 'x-request-id',
     genReqId: () => randomUUID(),
@@ -79,9 +79,12 @@ async function bootstrap() {
     return;
   }
 
-  SwaggerModule.setup('docs', app, document);
+  const docsPublic = env.API_DOCS_PUBLIC ?? env.NODE_ENV !== 'production';
+  if (docsPublic) SwaggerModule.setup('docs', app, document);
   await app.listen(env.PORT, '0.0.0.0');
-  new Logger('Bootstrap').log(`Bocardo API listening on :${env.PORT} (docs at /docs)`);
+  new Logger('Bootstrap').log(
+    `Bocardo API listening on :${env.PORT}${docsPublic ? ' (docs at /docs)' : ''}`,
+  );
 }
 
 void bootstrap();
