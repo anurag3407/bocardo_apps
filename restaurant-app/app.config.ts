@@ -3,6 +3,15 @@ import type { ConfigContext, ExpoConfig } from 'expo/config';
 import { withAppBuildGradle } from 'expo/config-plugins';
 
 /**
+ * Test builds (mobile-test-build.yml sets APP_VARIANT=test) get their own package, name and
+ * scheme, so they install NEXT TO the real app instead of over it: they are signed with the
+ * public debug key, which Android would refuse as an update to a release-signed install.
+ * The .test packages are registered in Firebase (firebase/google-services.json lists them).
+ */
+const IS_TEST_BUILD = process.env.APP_VARIANT === 'test';
+const variant = (id: string, sep = '.') => (IS_TEST_BUILD ? `${id}${sep}test` : id);
+
+/**
  * Native config. Firebase files are per-environment and git-ignored:
  *   GOOGLE_SERVICES_JSON / GOOGLE_SERVICE_INFO_PLIST point at them (EAS file secrets in CI).
  */
@@ -14,17 +23,17 @@ assertReleaseEnv();
 export default ({ config }: ConfigContext): ExpoConfig =>
   wrapReleaseSigning({
     ...config,
-  name: 'Bocardo Partner',
+  name: IS_TEST_BUILD ? 'Bocardo Partner (Test)' : 'Bocardo Partner',
   slug: 'bocardo-restaurant',
   version: '0.0.8',
   // tablets at the counter are often landscape
   orientation: 'default',
   icon: './assets/images/icon.png',
-  scheme: 'bocardo-restaurant',
+  scheme: variant('bocardo-restaurant', '-'),
   userInterfaceStyle: 'automatic',
   platforms: ['ios', 'android'],
   ios: {
-    bundleIdentifier: 'app.bocardo.restaurant',
+    bundleIdentifier: variant('app.bocardo.restaurant'),
     supportsTablet: true,
     // a missing file breaks config evaluation for every platform, so only reference it when present
     ...(existsSync(iosFirebase) ? { googleServicesFile: iosFirebase } : {}),
@@ -105,7 +114,7 @@ export default ({ config }: ConfigContext): ExpoConfig =>
     },
   },
   android: {
-    package: 'app.bocardo.restaurant',
+    package: variant('app.bocardo.restaurant'),
     config: { googleMaps: { apiKey: process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY ?? '' } },
     versionCode: 8,
     ...(existsSync(androidFirebase) ? { googleServicesFile: androidFirebase } : {}),

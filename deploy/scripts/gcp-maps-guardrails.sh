@@ -69,12 +69,18 @@ fi
 if [[ -n "${ANDROID_SHA1:-}" ]]; then
   echo "== 3. Android Maps key → release-signed apps only"
   [[ "$ANDROID_SHA1" =~ ^([0-9A-Fa-f]{2}:){19}[0-9A-Fa-f]{2}$ ]] || { echo "ANDROID_SHA1 must look like AA:BB:…(20 bytes)" >&2; exit 1; }
-  [[ "${ANDROID_SHA1^^}" != "5E:8F:16:06:2E:A3:CD:2C:4A:0D:54:78:76:BA:A6:F3:8C:AB:F6:25" ]] ||
+  # test builds (app.bocardo.*.test) are signed with the public React Native debug key; the
+  # Android Maps SDK is free, so letting those packages use the key costs nothing
+  DEBUG_SHA1="5E:8F:16:06:2E:A3:CD:2C:4A:0D:54:78:76:BA:A6:F3:8C:AB:F6:25"
+  [[ "$(tr '[:lower:]' '[:upper:]' <<<"$ANDROID_SHA1")" != "$DEBUG_SHA1" ]] ||
     { echo "that is the public React Native debug key; use the release keystore's SHA-1" >&2; exit 1; }
   gcloud services api-keys update "$ANDROID_KEY_UID" --project "$PROJECT" \
     --allowed-application="sha1_fingerprint=$ANDROID_SHA1,package_name=app.bocardo.customer" \
     --allowed-application="sha1_fingerprint=$ANDROID_SHA1,package_name=app.bocardo.rider" \
-    --allowed-application="sha1_fingerprint=$ANDROID_SHA1,package_name=app.bocardo.restaurant"
-  echo "  ✓ restricted"
+    --allowed-application="sha1_fingerprint=$ANDROID_SHA1,package_name=app.bocardo.restaurant" \
+    --allowed-application="sha1_fingerprint=$DEBUG_SHA1,package_name=app.bocardo.customer.test" \
+    --allowed-application="sha1_fingerprint=$DEBUG_SHA1,package_name=app.bocardo.rider.test" \
+    --allowed-application="sha1_fingerprint=$DEBUG_SHA1,package_name=app.bocardo.restaurant.test"
+  echo "  ✓ restricted (release apps + the .test builds, which are debug-signed)"
 fi
 echo "done"

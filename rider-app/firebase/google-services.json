@@ -26,6 +26,25 @@
     },
     {
       "client_info": {
+        "mobilesdk_app_id": "1:480335269541:android:5bf97f99f6241900be074c",
+        "android_client_info": {
+          "package_name": "app.bocardo.customer.test"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA6j3yScFbk2D5rsPJ0inUiknI6aVDA_kM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
         "mobilesdk_app_id": "1:480335269541:android:99e26422fcaffafdbe074c",
         "android_client_info": {
           "package_name": "app.bocardo.restaurant"
@@ -45,9 +64,47 @@
     },
     {
       "client_info": {
+        "mobilesdk_app_id": "1:480335269541:android:89b198927ce0d4ffbe074c",
+        "android_client_info": {
+          "package_name": "app.bocardo.restaurant.test"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA6j3yScFbk2D5rsPJ0inUiknI6aVDA_kM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
         "mobilesdk_app_id": "1:480335269541:android:3a63c9133fbc6534be074c",
         "android_client_info": {
           "package_name": "app.bocardo.rider"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA6j3yScFbk2D5rsPJ0inUiknI6aVDA_kM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:480335269541:android:5c0a8be83d496e09be074c",
+        "android_client_info": {
+          "package_name": "app.bocardo.rider.test"
         }
       },
       "oauth_client": [],

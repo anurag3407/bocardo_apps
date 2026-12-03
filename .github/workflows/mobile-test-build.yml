@@ -4,6 +4,9 @@ name: Mobile · test APKs
 # to users and no deploys. Each APK is a release-mode build (JS bundled, no dev server needed),
 # signed with the debug keystore, arm64-v8a only for speed. Download it from the run's Artifacts.
 #
+# APP_VARIANT=test gives each build its own package (app.bocardo.<app>.test), name ("… (Test)")
+# and deep-link scheme, so it installs NEXT TO the real release-signed app, never over it.
+#
 # Runs on pushes to launch/** or test-build/** branches, or by hand once this file is on main.
 
 on:
@@ -84,6 +87,7 @@ jobs:
         working-directory: ${{ matrix.app }}
         env:
           # no EAS_BUILD_PROFILE: the release-env guard is for store builds only
+          APP_VARIANT: test
           EXPO_PUBLIC_API_URL: ${{ vars.EXPO_PUBLIC_API_URL || 'https://api.bocardo.in' }}
           EXPO_PUBLIC_SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL }}
           EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
@@ -100,6 +104,13 @@ jobs:
           ./gradlew assembleRelease --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a
           mkdir -p "$RUNNER_TEMP/apk"
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/apk/bocardo-${{ matrix.app }}-test-${GITHUB_SHA::7}.apk"
+
+      - name: Verify test package name
+        run: |
+          aapt2="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name aapt2 -type f | sort -V | tail -1)"
+          pkg="$("$aapt2" dump badging "$RUNNER_TEMP"/apk/*.apk | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
+          echo "package: $pkg"
+          [[ "$pkg" == *.test ]] || { echo "::error::test build has package '$pkg'; it would collide with the real app"; exit 1; }
 
       - name: Resource log
         if: always()
