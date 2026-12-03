@@ -73,7 +73,8 @@ export class RidersController {
 
   @Roles('rider')
   @Post('location')
-  @RateLimit(60, 60)
+  // pings arrive every 10-30 s per rider: count them in-process, not with 2 Redis commands each
+  @RateLimit(60, 60, { store: 'local' })
   @ZodResponse({ type: LocationAckDto, status: 200 })
   location(@CurrentUser() user: AuthUser, @Body() body: LocationBatchDto) {
     return this.tracking.ingest(user.id, body);

@@ -4,7 +4,7 @@ import { router } from 'expo-router';
 import { useEffect } from 'react';
 import { SectionList, StyleSheet, View } from 'react-native';
 import { getPartnerListOrdersQueryKey, partnerHeartbeat, partnerSetOpen, usePartnerListOrders } from '@/core/api/generated/partner/partner';
-import { useRealtime } from '@/core/realtime/use-realtime';
+import { pollWhileRealtime, useRealtime } from '@/core/realtime/use-realtime';
 import { OnboardingStatusView } from '@/features/onboarding/OnboardingStatusView';
 import { useCurrentRestaurant } from '@/features/outlet/selected-restaurant';
 import { EmptyState, ErrorState, Icon, Loading, radius, Row, Screen, spacing, Text, Toggle, toneColors, useTheme } from '@/ui';
@@ -25,9 +25,14 @@ export function OrdersBoardScreen() {
   const qc = useQueryClient();
   const { current, isLoading: loadingOutlet, error: outletError, refetch: refetchOutlet } = useCurrentRestaurant();
   const rid = current?.id ?? '';
-  const orders = usePartnerListOrders(rid, { scope: 'active', limit: 50 }, { query: { enabled: !!rid, refetchInterval: 10_000 } });
-
-  useRealtime(rid ? `restaurant:${rid}` : null, () => void qc.invalidateQueries({ queryKey: getPartnerListOrdersQueryKey(rid) }));
+  const refreshOrders = () => void qc.invalidateQueries({ queryKey: getPartnerListOrdersQueryKey(rid) });
+  // new orders are pushed on this channel; a resubscribe refetches whatever it missed
+  const live = useRealtime(rid ? `restaurant:${rid}` : null, refreshOrders, { onSubscribed: refreshOrders });
+  const orders = usePartnerListOrders(
+    rid,
+    { scope: 'active', limit: 50 },
+    { query: { enabled: !!rid, refetchInterval: pollWhileRealtime(live, 10_000, 30_000) } },
+  );
 
   // liveness signal so ops can spot outlets whose device went offline
   useEffect(() => {

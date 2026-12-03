@@ -44,9 +44,9 @@ export class CachingGeoProvider implements GeoProvider {
   async etaToDestination(origins: GeoOrigin[], destination: LatLng): Promise<RouteEstimate[]> {
     const target = cell(destination, 8);
     const keys = origins.map((o) => `geo:eta:${cell(o, 7)}:${target}`);
-    const results = await Promise.all(
-      keys.map((k) => this.kv.get<RouteEstimate>(k).catch(() => null)),
-    );
+    const results: (RouteEstimate | null)[] = await this.kv
+      .mget<RouteEstimate>(keys)
+      .catch(() => keys.map(() => null));
 
     const missing = results.flatMap((r, i) => (r ? [] : [i]));
     if (missing.length) {

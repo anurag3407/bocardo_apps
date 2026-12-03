@@ -6,8 +6,6 @@ export const trackingKeys = {
   idleRiders: (cityId: string) => `riders:idle:${cityId}`,
   /** Last accepted position: LiveLocation JSON. */
   riderLocation: (riderId: string) => `rider:loc:${riderId}`,
-  /** Throttle flag for persisting breadcrumbs to Postgres. */
-  riderPersistGate: (riderId: string) => `rider:persist:${riderId}`,
   /** When the rider last became idle (for fair dispatch). */
   riderIdleSince: (riderId: string) => `rider:idle-since:${riderId}`,
 };
@@ -18,6 +16,14 @@ export interface LiveLocation {
   heading: number | null;
   speedMps: number | null;
   at: string;
+}
+
+/**
+ * What `riderLocation` holds. `persistedAt` (when breadcrumbs last went to Postgres) rides along
+ * with the position so the throttle costs no extra Redis command per ping.
+ */
+export interface StoredLocation extends LiveLocation {
+  persistedAt?: string;
 }
 
 /** A rider whose last ping is older than this is not offered new orders. */

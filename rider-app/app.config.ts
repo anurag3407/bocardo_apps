@@ -176,6 +176,7 @@ export default ({ config }: ConfigContext): ExpoConfig =>
         android: {
           kotlinVersion: '2.4.0',
           minSdkVersion: 24,
+          ...sideloadApkOptions(),
           extraProguardRules: [
             '-keep class org.webrtc.** { *; }',
             '-dontwarn org.webrtc.**',
@@ -211,6 +212,17 @@ function wrapReleaseSigning(cfg: ExpoConfig): ExpoConfig {
       .replace(/(buildTypes\s*\{[\s\S]*?release\s*\{[\s\S]*?)signingConfig signingConfigs\.debug/, '$1signingConfig signingConfigs.release');
     return mod;
   });
+}
+
+/**
+ * Sideloaded APKs (GitHub releases, EAS preview) are downloaded in full on every update, so they
+ * ship only real-phone ABIs and compress native libraries (~194 MB universal → a fraction of that).
+ * x86/x86_64 exist only for emulators. AAB builds keep the defaults: Play splits per device itself,
+ * and uncompressed libs install faster there. The JS bundle stays uncompressed (mmap'd at startup).
+ */
+function sideloadApkOptions() {
+  const apk = process.env.ANDROID_APK_RELEASE === '1' || process.env.EAS_BUILD_PROFILE === 'preview';
+  return apk ? { buildArchs: ['arm64-v8a', 'armeabi-v7a'], useLegacyPackaging: true } : {};
 }
 
 /**

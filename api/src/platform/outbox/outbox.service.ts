@@ -29,6 +29,13 @@ const LOCK_SECONDS = 30;
  */
 @Injectable()
 export class OutboxService {
+  /**
+   * Bumped on every immediate enqueue in this process. The processor polls slowly while the
+   * outbox is empty and watches this to switch back to fast polling the moment work appears
+   * (the row only becomes visible once the caller's transaction commits).
+   */
+  enqueueSeq = 0;
+
   constructor(@Inject(DB) private readonly db: Db) {}
 
   async enqueue(
@@ -47,6 +54,7 @@ export class OutboxService {
           : {}),
       })
       .execute();
+    if (delaySeconds <= 0) this.enqueueSeq++;
   }
 
   /** Claims a batch with SKIP LOCKED so any number of API instances can drain concurrently. */

@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { KV_STORE, type KvStore } from '../../infra/kv/kv-store';
-import { trackingKeys, type LiveLocation } from '../tracking/tracking.keys';
+import { trackingKeys, type LiveLocation, type StoredLocation } from '../tracking/tracking.keys';
 
 const LOCATION_TTL_S = 10 * 60;
 
@@ -46,7 +46,7 @@ export class RiderPool {
   async updateLocation(
     riderId: string,
     cityId: string,
-    location: LiveLocation,
+    location: StoredLocation,
     indexForDispatch = true,
   ) {
     await Promise.all([
@@ -58,11 +58,31 @@ export class RiderPool {
   }
 
   location(riderId: string) {
-    return this.kv.get<LiveLocation>(trackingKeys.riderLocation(riderId));
+    return this.kv.get<StoredLocation>(trackingKeys.riderLocation(riderId));
   }
 
-  async idleSeconds(riderId: string): Promise<number> {
-    const since = await this.kv.get<number>(trackingKeys.riderIdleSince(riderId));
-    return since ? Math.max(0, (Date.now() - since) / 1000) : 0;
+  /** Last positions for many riders in one Redis command, in input order. */
+  locations(riderIds: string[]) {
+    return this.kv.mget<StoredLocation>(riderIds.map(trackingKeys.riderLocation));
+  }
+
+  /** Position and idle time for many riders in one Redis command (dispatch scoring). */
+  async snapshots(
+    riderIds: string[],
+  ): Promise<{ location: StoredLocation | null; idleSeconds: number }[]> {
+    if (!riderIds.length) return [];
+    const values = await this.kv.mget<StoredLocation | number>([
+      ...riderIds.map(trackingKeys.riderLocation),
+      ...riderIds.map(trackingKeys.riderIdleSince),
+    ]);
+    const now = Date.now();
+    return riderIds.map((_, i) => {
+      const since = Number(values[riderIds.length + i] ?? 0);
+      const location = values[i];
+      return {
+        location: location && typeof location === 'object' ? location : null,
+        idleSeconds: Number.isFinite(since) && since > 0 ? Math.max(0, (now - since) / 1000) : 0,
+      };
+    });
   }
 }

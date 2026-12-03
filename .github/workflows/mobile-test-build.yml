@@ -27,14 +27,53 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A build is ~20-35 runner minutes per app, so a push only builds the apps it touched.
+  detect:
+    name: Pick apps to build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      apps: ${{ steps.pick.outputs.apps }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_APP: ${{ inputs.app }}
+          BEFORE: ${{ github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          ALL='["customer-app","restaurant-app","rider-app"]'
+          if [[ "$EVENT" == "workflow_dispatch" ]]; then
+            if [[ "$INPUT_APP" == "all" ]]; then echo "apps=$ALL" >>"$GITHUB_OUTPUT"; else echo "apps=[\"${INPUT_APP}-app\"]" >>"$GITHUB_OUTPUT"; fi
+            exit 0
+          fi
+          # new branch: compare with where it left the default branch
+          if [[ -z "$BEFORE" || "$BEFORE" =~ ^0+$ ]] || ! git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            BEFORE="$(git merge-base "origin/$DEFAULT_BRANCH" HEAD 2>/dev/null || true)"
+          fi
+          if [[ -z "$BEFORE" ]]; then echo "apps=$ALL" >>"$GITHUB_OUTPUT"; exit 0; fi
+          CHANGED="$(git diff --name-only "$BEFORE" HEAD)"
+          if grep -q '^\.github/workflows/mobile-test-build\.yml$' <<<"$CHANGED"; then echo "apps=$ALL" >>"$GITHUB_OUTPUT"; exit 0; fi
+          apps=()
+          for app in customer-app restaurant-app rider-app; do
+            if grep -q "^${app}/" <<<"$CHANGED"; then apps+=("\"$app\""); fi
+          done
+          echo "apps=[$(IFS=,; echo "${apps[*]}")]" >>"$GITHUB_OUTPUT"
+          echo "building: ${apps[*]:-nothing}"
+
   build:
     name: Test APK · ${{ matrix.app }}
+    needs: detect
+    if: needs.detect.outputs.apps != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        app: ${{ (github.event_name == 'push' || inputs.app == 'all') && fromJSON('["customer-app","restaurant-app","rider-app"]') || fromJSON(format('["{0}-app"]', inputs.app)) }}
+        app: ${{ fromJSON(needs.detect.outputs.apps) }}
     steps:
       # React Native release builds (Gradle + Kotlin daemon + Metro + R8) can exhaust the hosted
       # runner's RAM/disk, which kills the runner ("lost communication"). Free disk, add swap,

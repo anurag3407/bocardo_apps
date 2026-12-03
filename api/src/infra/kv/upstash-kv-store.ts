@@ -1,11 +1,23 @@
 import { Redis } from '@upstash/redis';
 import type { GeoHit, KvStore } from './kv-store';
 
+const MGET_CHUNK = 500;
+
 export class UpstashKvStore implements KvStore {
   constructor(private readonly redis: Redis) {}
 
   get<T>(key: string): Promise<T | null> {
     return this.redis.get<T>(key);
+  }
+
+  async mget<T>(keys: string[]): Promise<(T | null)[]> {
+    const out: (T | null)[] = [];
+    // chunked so one huge read stays under Upstash's request/response size limits
+    for (let i = 0; i < keys.length; i += MGET_CHUNK) {
+      const chunk = keys.slice(i, i + MGET_CHUNK);
+      out.push(...(await this.redis.mget<(T | null)[]>(...chunk)));
+    }
+    return out;
   }
 
   async set(

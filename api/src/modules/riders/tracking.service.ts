@@ -3,15 +3,14 @@ import { sql } from 'kysely';
 import { AppError } from '../../common/errors/app-error';
 import { haversineMeters } from '../../common/utils/geo';
 import { DB, type Db } from '../../infra/database/database';
-import { KV_STORE, type KvStore } from '../../infra/kv/kv-store';
 import { RealtimePublisher, topics } from '../../infra/realtime/realtime-publisher';
 import { RiderPool } from '../dispatch/rider-pool.service';
-import { trackingKeys, type LiveLocation } from '../tracking/tracking.keys';
+import type { LiveLocation, StoredLocation } from '../tracking/tracking.keys';
+import { shouldPersist } from './persist-throttle';
 import type { LocationBatchDto } from './riders.dto';
 
 /** ~200 km/h: anything faster between two fixes is a GPS jump or spoofing. */
 const MAX_PLAUSIBLE_SPEED_MPS = 55;
-const PERSIST_EVERY_S = 30;
 const MAX_FUTURE_SKEW_MS = 60_000;
 
 /**
@@ -24,7 +23,6 @@ export class TrackingService {
 
   constructor(
     @Inject(DB) private readonly db: Db,
-    @Inject(KV_STORE) private readonly kv: KvStore,
     private readonly pool: RiderPool,
     private readonly realtime: RealtimePublisher,
   ) {}
@@ -44,7 +42,8 @@ export class TrackingService {
       // ISO strings with different fractional precision do not sort correctly
       // lexicographically (".500Z" < "Z" as strings).
       .sort((a, b) => new Date(a.recordedAt).getTime() - new Date(b.recordedAt).getTime());
-    let previous = await this.pool.location(riderId).catch(() => null);
+    const stored = await this.pool.location(riderId).catch(() => null);
+    let previous: LiveLocation | null = stored;
     const accepted: typeof points = [];
     let mockSeen = false;
 
@@ -83,10 +82,19 @@ export class TrackingService {
         speedMps: latest.speedMps ?? null,
         at: latest.recordedAt,
       };
+      // Breadcrumbs go to Postgres at most every PERSIST_EVERY_S (persist-throttle.ts). The
+      // throttle lives in the location value we already read and write, so it costs no Redis
+      // command of its own.
+      // Unreadable Redis (stored = null) persists every ping, as the old SET NX gate did.
+      const persistNow = shouldPersist(stored?.persistedAt);
+      const next: StoredLocation = {
+        ...live,
+        persistedAt: persistNow ? new Date().toISOString() : stored?.persistedAt,
+      };
       try {
         // Busy riders are not dispatch candidates; keeping them out of the GEO
         // set stops them crowding the nearest-N window.
-        await this.pool.updateLocation(riderId, rider.city_id, live, !rider.current_order_id);
+        await this.pool.updateLocation(riderId, rider.city_id, next, !rider.current_order_id);
       } catch (err) {
         // Redis outage must not prevent the Postgres heartbeat below, or every
         // rider looks stale the moment Redis returns.
@@ -101,16 +109,7 @@ export class TrackingService {
           })
           .catch((e) => this.logger.debug(`live broadcast failed: ${e.message}`));
       }
-      if (
-        await this.kv
-          .set(trackingKeys.riderPersistGate(riderId), 1, {
-            ttlSeconds: PERSIST_EVERY_S,
-            onlyIfAbsent: true,
-          })
-          .catch(() => true)
-      ) {
-        await this.persist(riderId, rider.current_order_id, accepted);
-      }
+      if (persistNow) await this.persist(riderId, rider.current_order_id, accepted);
     }
 
     if (mockSeen && !accepted.length)

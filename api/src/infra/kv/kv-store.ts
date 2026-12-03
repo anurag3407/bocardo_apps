@@ -9,6 +9,8 @@ export interface GeoHit {
  */
 export interface KvStore {
   get<T>(key: string): Promise<T | null>;
+  /** Values for many keys, in order (null where missing). One command: Upstash bills per command. */
+  mget<T>(keys: string[]): Promise<(T | null)[]>;
   /** Returns false when `onlyIfAbsent` is set and the key already exists. */
   set(
     key: string,

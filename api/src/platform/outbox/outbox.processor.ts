@@ -9,6 +9,12 @@ import { OutboxRegistry } from './outbox.registry';
 import { OutboxService } from './outbox.service';
 
 const MAX_ATTEMPTS = 12;
+/** Fast polling period (the @Interval below). */
+export const OUTBOX_BUSY_POLL_MS = 500;
+/** Polling period once the outbox has been empty for a while. */
+export const OUTBOX_IDLE_POLL_MS = 2_000;
+/** Consecutive empty drains (~2 s at the fast rate) before slowing down. */
+export const OUTBOX_EMPTY_DRAINS_BEFORE_IDLE = 4;
 
 @Injectable()
 export class OutboxProcessor implements OnModuleInit, OnApplicationShutdown {
@@ -18,6 +24,15 @@ export class OutboxProcessor implements OnModuleInit, OnApplicationShutdown {
   /** Back off while the database is unreachable instead of failing every tick. */
   private failures = 0;
   private pausedUntil = 0;
+  /**
+   * An empty outbox is the normal state, and polling it every 500 ms from every replica is a
+   * steady write query against the database for nothing. After a few empty drains we poll every
+   * 2 s instead, and go back to 500 ms as soon as this process enqueues something or a drain
+   * finds work. poke() still drains immediately, and delayed rows are at most ~1.5 s later.
+   */
+  private emptyDrains = 0;
+  private lastDrainAt = 0;
+  private seenEnqueueSeq = 0;
 
   constructor(
     private readonly outbox: OutboxService,
@@ -60,10 +75,24 @@ export class OutboxProcessor implements OnModuleInit, OnApplicationShutdown {
   }
 
   /** Drain on a short interval; `poke()` lets latency-sensitive callers skip the wait. */
-  @Interval(500)
+  @Interval(OUTBOX_BUSY_POLL_MS)
   async tick() {
     if (process.env.OPENAPI_ONLY) return;
+    if (!this.dueForDrain()) return;
     await this.drain();
+  }
+
+  /** Whether this tick should query the outbox (see `emptyDrains`). */
+  dueForDrain(now = Date.now()) {
+    if (this.outbox.enqueueSeq !== this.seenEnqueueSeq) {
+      // fresh work on its way: stay fast long enough for the caller's transaction to commit
+      this.seenEnqueueSeq = this.outbox.enqueueSeq;
+      this.emptyDrains = 0;
+      return true;
+    }
+    if (this.emptyDrains < OUTBOX_EMPTY_DRAINS_BEFORE_IDLE) return true;
+    // the interval fires every 500 ms; allow a little jitter so idle drains land every ~2 s
+    return now - this.lastDrainAt >= OUTBOX_IDLE_POLL_MS - OUTBOX_BUSY_POLL_MS / 2;
   }
 
   poke() {
@@ -73,12 +102,16 @@ export class OutboxProcessor implements OnModuleInit, OnApplicationShutdown {
   private async drain() {
     if (this.draining || this.stopped || Date.now() < this.pausedUntil) return;
     this.draining = true;
+    this.lastDrainAt = Date.now();
     try {
+      let claimed = 0;
       for (let round = 0; round < 10; round++) {
         const batch = await this.outbox.claimBatch();
         if (!batch.length) break;
+        claimed += batch.length;
         await Promise.all(batch.map((row) => this.deliver(row)));
       }
+      this.emptyDrains = claimed ? 0 : this.emptyDrains + 1;
       this.failures = 0;
     } catch (err) {
       this.failures++;

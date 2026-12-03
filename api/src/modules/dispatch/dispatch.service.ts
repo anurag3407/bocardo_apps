@@ -18,7 +18,7 @@ import { RiderPool } from './rider-pool.service';
 const DISPATCHABLE = ['ACCEPTED', 'READY'] as const;
 /** Wide enough that busy or stale riders nearby cannot crowd out the idle ones. */
 const GEO_SEARCH_LIMIT = 500;
-/** Riders whose live position we load (two Redis reads each). */
+/** Riders whose live position we load (one batched Redis read for all of them). */
 const LOCATED_POOL = 15;
 /** Riders priced with a paid road ETA. */
 const ROAD_ETA_CANDIDATES = 5;
@@ -513,33 +513,31 @@ export class DispatchService {
       .sort((a, b) => nearestFirst.get(a.id)! - nearestFirst.get(b.id)!)
       .slice(0, LOCATED_POOL);
 
-    const located = (
-      await Promise.all(
-        riders.map(async (r) => {
-          const live = await this.pool.location(r.id).catch(() => null);
-          const position: LiveLocation | null =
-            live ??
-            (r.last_lat !== null && r.last_lng !== null && r.last_seen_at
-              ? {
-                  lat: r.last_lat,
-                  lng: r.last_lng,
-                  heading: null,
-                  speedMps: null,
-                  at: r.last_seen_at.toISOString(),
-                }
-              : null);
-          if (!position) return null;
-          const ageMs = Date.now() - new Date(position.at).getTime();
-          // NaN age means a corrupt/legacy record; treat it as stale.
-          if (!Number.isFinite(ageMs) || ageMs > LOCATION_FRESH_MS) return null;
-          return {
-            rider: r,
-            position,
-            idleSeconds: await this.pool.idleSeconds(r.id).catch(() => 0),
-          };
-        }),
-      )
-    ).filter((x): x is NonNullable<typeof x> => x !== null);
+    // one Redis command for every candidate's position and idle time; Redis down → DB fallback
+    const snapshots = await this.pool
+      .snapshots(riders.map((r) => r.id))
+      .catch(() => riders.map(() => ({ location: null, idleSeconds: 0 })));
+    const located = riders
+      .map((r, i) => {
+        const live = snapshots[i].location;
+        const position: LiveLocation | null =
+          live ??
+          (r.last_lat !== null && r.last_lng !== null && r.last_seen_at
+            ? {
+                lat: r.last_lat,
+                lng: r.last_lng,
+                heading: null,
+                speedMps: null,
+                at: r.last_seen_at.toISOString(),
+              }
+            : null);
+        if (!position) return null;
+        const ageMs = Date.now() - new Date(position.at).getTime();
+        // NaN age means a corrupt/legacy record; treat it as stale.
+        if (!Number.isFinite(ageMs) || ageMs > LOCATION_FRESH_MS) return null;
+        return { rider: r, position, idleSeconds: snapshots[i].idleSeconds };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
     if (!located.length) return [];
 
     type Located = (typeof located)[number];

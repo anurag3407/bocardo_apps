@@ -164,7 +164,10 @@ export class AdminOpsService {
       ridersQ = ridersQ.where('r.city_id', '=', cityId);
     }
     const [orders, riders] = await Promise.all([ordersQ.execute(), ridersQ.execute()]);
-    const live = await Promise.all(riders.map((r) => this.pool.location(r.id).catch(() => null)));
+    // one MGET instead of a GET per rider: this view polls every few seconds
+    const live = await this.pool
+      .locations(riders.map((r) => r.id))
+      .catch(() => riders.map(() => null));
 
     return {
       orders: orders.map((o) => ({

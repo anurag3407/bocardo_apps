@@ -194,6 +194,8 @@ jobs:
         working-directory: ${{ matrix.dir }}
         env:
           EAS_BUILD_PROFILE: production
+          # sideloaded APK: phone ABIs only + compressed native libs (see sideloadApkOptions in app.config.ts)
+          ANDROID_APK_RELEASE: '1'
           EXPO_PUBLIC_API_URL: ${{ vars.EXPO_PUBLIC_API_URL || 'https://api.bocardo.in' }}
           EXPO_PUBLIC_SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL }}
           EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
@@ -233,6 +235,19 @@ jobs:
           fi
           [[ -n "$got" && "$got" == "$want" ]] || { echo "::error::APK signer $got != release key $want"; exit 1; }
           echo "signed with the release key ✓"
+
+      # Every user downloads this file on each update, so make sure the size settings took effect.
+      - name: Verify APK ABIs & size
+        env:
+          APK: ${{ runner.temp }}/apks/bocardo-${{ matrix.key }}-${{ matrix.version }}.apk
+        run: |
+          abis="$(unzip -Z1 "$APK" 'lib/*' | cut -d/ -f2 | sort -u | xargs)"
+          size_mb=$(( $(stat -c %s "$APK") / 1048576 ))
+          echo "ABIs: ${abis:-none}  size: ${size_mb} MB"
+          echo "**${{ matrix.key }}** APK: ${size_mb} MB (${abis})" >>"$GITHUB_STEP_SUMMARY"
+          case " $abis " in *" x86 "*|*" x86_64 "*) echo "::error::APK still bundles emulator ABIs ($abis)"; exit 1 ;; esac
+          [[ " $abis " == *" arm64-v8a "* ]] || { echo "::error::APK has no arm64-v8a libraries"; exit 1; }
+          (( size_mb <= 100 )) || { echo "::error::APK is ${size_mb} MB; native lib compression did not apply"; exit 1; }
 
       - name: Remove keystore
         if: always()

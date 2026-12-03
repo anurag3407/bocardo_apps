@@ -10,7 +10,7 @@ import { DeliveryMap } from '@/core/maps/delivery-map';
 import type { MapMarker } from '@/core/maps/map-types';
 import { CheckoutCancelled, openCheckout } from '@/core/payments/checkout';
 import { startCall } from '@/core/calls/start-call';
-import { useRealtime } from '@/core/realtime/use-realtime';
+import { pollWhileRealtime, useRealtime } from '@/core/realtime/use-realtime';
 import { useCart } from '@/features/cart/cart-store';
 import { verifyPaymentWithRetry } from '@/features/cart/verify-payment';
 import * as Crypto from 'expo-crypto';
@@ -44,20 +44,26 @@ export function OrderScreen() {
   const [riderLive, setRiderLive] = useState<{ lat: number; lng: number } | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const refreshOrder = () => void qc.invalidateQueries({ queryKey: getOrdersDetailQueryKey(id) });
+  const live = useRealtime(
+    `order:${id}`,
+    (event, payload) => {
+      if (event === 'rider_location') setRiderLive({ lat: Number(payload.lat), lng: Number(payload.lng) });
+      if (event === 'order_updated') refreshOrder();
+    },
+    // status changes sent while the channel was down are lost; catch up on (re)subscribe
+    { onSubscribed: refreshOrder },
+  );
+
   const order = useOrdersDetail(id, {
     query: {
       // polling is the fallback when realtime drops; poll faster while awaiting webhook capture
       refetchInterval: (q) => {
         const status = q.state.data?.status;
         if (!status || !ACTIVE_STATUSES.includes(status)) return false;
-        return status === 'PAYMENT_PENDING' ? 3_000 : 15_000;
+        return status === 'PAYMENT_PENDING' ? 3_000 : pollWhileRealtime(live, 15_000, 45_000);
       },
     },
-  });
-
-  useRealtime(`order:${id}`, (event, payload) => {
-    if (event === 'rider_location') setRiderLive({ lat: Number(payload.lat), lng: Number(payload.lng) });
-    if (event === 'order_updated') void qc.invalidateQueries({ queryKey: getOrdersDetailQueryKey(id) });
   });
 
   if (order.isLoading) return <Loading />;

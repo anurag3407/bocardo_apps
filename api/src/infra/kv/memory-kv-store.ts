@@ -26,6 +26,10 @@ export class MemoryKvStore implements KvStore {
     return entry ? (structuredClone(entry.value) as T) : null;
   }
 
+  async mget<T>(keys: string[]) {
+    return Promise.all(keys.map((k) => this.get<T>(k)));
+  }
+
   async set(
     key: string,
     value: unknown,

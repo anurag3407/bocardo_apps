@@ -7,7 +7,7 @@ import { currentPosition, setTrackingMode, startTracking, stopTracking } from '@
 import { isBatteryRestricted, requestUnrestrictedBattery } from '@/core/power/battery-optimization';
 import { PowerSetupCard } from '@/features/power/PowerSetupCard';
 import { DeliveryMap } from '@/core/maps/delivery-map';
-import { useRealtime } from '@/core/realtime/use-realtime';
+import { pollWhileRealtime, useRealtime } from '@/core/realtime/use-realtime';
 import { TripPanel } from '@/features/trip/TripPanel';
 import { formatPaise } from '@/lib/format';
 import { Card, elevation, ErrorState, Icon, Loading, Logo, radius, Row, Screen, spacing, Text, Toggle, useTheme } from '@/ui';
@@ -21,19 +21,20 @@ export function DutyScreen() {
   const me = useRidersMe();
   const [editingKyc, setEditingKyc] = useState(false);
   const online = !!me.data?.isOnline;
-  const active = useRidersActive({ query: { enabled: online, refetchInterval: 20_000 } });
-  const hasTrip = !!active.data?.order;
-  // offers arrive by push + realtime; polling recovers ones missed while the app was killed
-  const offer = useRidersCurrentOffer({ query: { enabled: online && !hasTrip, refetchInterval: 5_000 } });
-  const [toggling, setToggling] = useState(false);
-  const [dismissed, setDismissed] = useState<string | null>(null);
-
   const refreshAll = useCallback(() => {
     void qc.invalidateQueries({ queryKey: getRidersCurrentOfferQueryKey() });
     void qc.invalidateQueries({ queryKey: getRidersActiveQueryKey() });
   }, [qc]);
+  // offers and trip changes are pushed on this channel; a resubscribe refetches what it missed
+  const live = useRealtime(me.data ? `rider:${me.data.id}` : null, refreshAll, { onSubscribed: refreshAll });
 
-  useRealtime(me.data ? `rider:${me.data.id}` : null, refreshAll);
+  const active = useRidersActive({ query: { enabled: online, refetchInterval: pollWhileRealtime(live, 20_000, 60_000) } });
+  const hasTrip = !!active.data?.order;
+  // offers arrive by push + realtime; polling recovers ones missed while the app was killed
+  // or the channel was down, so it only runs fast when realtime is not connected
+  const offer = useRidersCurrentOffer({ query: { enabled: online && !hasTrip, refetchInterval: pollWhileRealtime(live, 5_000, 15_000) } });
+  const [toggling, setToggling] = useState(false);
+  const [dismissed, setDismissed] = useState<string | null>(null);
 
   // high-frequency GPS only while a customer is watching the trip
   useEffect(() => {
