@@ -10,4 +10,7 @@ export { Screen, ScreenTitle } from './Screen';
 export { Divider, EmptyState, ErrorState, ListItem, Loading, Row, SectionGap, SectionHeader, Skeleton } from './States';
 export { Text } from './Text';
 export { Avatar, Gradient, OfferCard, Ribbon, type GradientName } from './Gradient';
-export { elevation, font, gradients, radius, spacing, useTheme } from './theme';
+export { colors, elevation, font, gradients, radius, spacing, useColorMode, useTheme } from './theme';
+export { APPEARANCE_LABEL, AppearanceSheet } from './AppearanceSheet';
+export { SettingsGroup, SettingsRow } from './Settings';
+export { useTabBarStyle } from './TabBar';

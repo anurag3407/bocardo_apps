@@ -1,25 +1,38 @@
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { NativeTabs } from 'expo-router/native-tabs';
-import { useTheme } from '@/ui';
+import { useTabBarStyle } from '@/ui';
 
 export default function TabsLayout() {
-  const t = useTheme();
+  const tabBar = useTabBarStyle();
   return (
-    <NativeTabs backgroundColor={t.background} tintColor={t.brand}>
+    <NativeTabs {...tabBar}>
       <NativeTabs.Trigger name="index">
         <NativeTabs.Trigger.Label>Orders</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon sf="bell.badge" md="notifications" />
+        <NativeTabs.Trigger.Icon
+          sf="bell.badge"
+          src={<NativeTabs.Trigger.VectorIcon family={MaterialIcons} name="notifications" />}
+        />
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="menu">
         <NativeTabs.Trigger.Label>Menu</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon sf="list.bullet.rectangle" md="menu_book" />
+        <NativeTabs.Trigger.Icon
+          sf="list.bullet.rectangle"
+          src={<NativeTabs.Trigger.VectorIcon family={MaterialIcons} name="menu-book" />}
+        />
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="earnings">
         <NativeTabs.Trigger.Label>Earnings</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon sf="indianrupeesign.circle" md="payments" />
+        <NativeTabs.Trigger.Icon
+          sf="indianrupeesign.circle"
+          src={<NativeTabs.Trigger.VectorIcon family={MaterialIcons} name="payments" />}
+        />
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="outlet">
         <NativeTabs.Trigger.Label>Outlet</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon sf="storefront" md="storefront" />
+        <NativeTabs.Trigger.Icon
+          sf="storefront"
+          src={<NativeTabs.Trigger.VectorIcon family={MaterialIcons} name="storefront" />}
+        />
       </NativeTabs.Trigger>
     </NativeTabs>
   );

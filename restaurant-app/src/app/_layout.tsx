@@ -2,9 +2,9 @@ import '@/core/notifications/push';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
+import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
-import { useColorScheme } from 'react-native';
-import { useTheme } from '@/ui';
+import { useColorMode, useTheme } from '@/ui';
 import { startSessionSync, useSession } from '@/core/auth/session-store';
 import { queryClient } from '@/core/query/query-client';
 import { ForceUpdateGate } from '@/features/shell/ForceUpdateGate';
@@ -15,7 +15,7 @@ SplashScreen.preventAutoHideAsync();
 startSessionSync();
 
 export default function RootLayout() {
-  const scheme = useColorScheme();
+  const scheme = useColorMode();
   const t = useTheme();
   const { status, roles } = useSession();
 
@@ -29,6 +29,7 @@ export default function RootLayout() {
 
   return (
     <QueryClientProvider client={queryClient}>
+      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
       <ThemeProvider value={navigationTheme(scheme === 'dark' ? DarkTheme : DefaultTheme, t)}>
         <ForceUpdateGate>
           {signedIn ? <SignedInEffects /> : null}

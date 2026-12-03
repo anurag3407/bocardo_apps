@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alert, Linking, View } from 'react-native';
+import { Alert, Linking, StyleSheet, View } from 'react-native';
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import { errorMessage } from '@/core/api/api-error';
@@ -8,7 +8,8 @@ import { usersDeleteAccount } from '@/core/api/generated/users/users';
 import { useAppConfig } from '@/core/app-config/use-app-config';
 import { signOut } from '@/core/auth/auth-actions';
 import { env } from '@/core/config/env';
-import { Badge, Button, Card, Chip, Divider, EmptyState, ErrorState, IconBadge, Input, ListItem, Logo, RatingBadge, Row, Screen, spacing, Text, useTheme } from '@/ui';
+import { usePreferences } from '@/core/preferences/preferences-store';
+import { APPEARANCE_LABEL, AppearanceSheet, Badge, Button, Card, Chip, EmptyState, ErrorState, Icon, IconBadge, Input, Logo, radius, RatingBadge, Row, Screen, SettingsGroup, SettingsRow, spacing, Text, useColorMode, useTheme } from '@/ui';
 import { useCurrentRestaurant } from './selected-restaurant';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -19,6 +20,9 @@ export function OutletScreen() {
   const { current, restaurants, select, refetch, error } = useCurrentRestaurant();
   const [prep, setPrep] = useState<string | null>(null);
   const [hours, setHours] = useState<Record<number, { opensAt: string; closesAt: string }> | null>(null);
+  const appearance = usePreferences((p) => p.appearance);
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
+  const dark = useColorMode() === 'dark';
 
   if (error) return <Screen><ErrorState error={error} onRetry={() => void refetch()} /></Screen>;
   if (!current) return <Screen><EmptyState icon="storefront-outline" title="No outlet found" message="Pull down to retry once the outlet is approved." /></Screen>;
@@ -66,21 +70,24 @@ export function OutletScreen() {
     );
 
   return (
-    <Screen scroll tone="surface" title="Outlet">
-      <Card style={{ backgroundColor: t.sky, gap: spacing.md }}>
-        <Row gap={spacing.md}>
-          <IconBadge name="storefront" size={52} background={t.surfaceRaised} color={t.ink} />
-          <View style={{ flex: 1, gap: 2 }}>
-            <Text variant="heading" color={t.ink} numberOfLines={2}>{current.name}</Text>
-            <Text variant="caption" color={t.ink} style={{ opacity: 0.75, textTransform: 'capitalize' }}>{current.memberRole} access</Text>
+    <Screen scroll tone="surface">
+      <View style={[styles.outlet, { backgroundColor: dark ? t.surfaceRaised : OUTLET_BG, borderColor: dark ? t.border : 'transparent' }]}>
+        <Row gap={spacing.lg} style={{ padding: spacing.lg }}>
+          <View style={[styles.badge, { borderColor: t.sun }]}>
+            <Icon name="storefront" size={28} color="#8A5A00" />
+          </View>
+          <View style={{ flex: 1, gap: 3 }}>
+            <Text variant="title" color="#FFFFFF" numberOfLines={2}>{current.name}</Text>
+            <Text variant="label" color="rgba(255,255,255,0.7)" style={{ textTransform: 'capitalize' }}>{current.memberRole} access</Text>
           </View>
         </Row>
-        <Row gap={spacing.sm} style={{ flexWrap: 'wrap' }}>
+        <Row gap={spacing.sm} style={[styles.strip, { borderTopColor: 'rgba(255,255,255,0.12)' }]}>
           <Badge label={current.status} tone={current.status === 'active' ? 'success' : 'warning'} icon={current.status === 'active' ? 'checkmark-circle' : 'hourglass'} solid />
           {current.ratingCount > 0 ? <RatingBadge value={current.ratingAvg} count={current.ratingCount} /> : null}
-          <Badge label={`Commission ${current.commissionBps / 100}%`} tone="neutral" />
+          <View style={{ flex: 1 }} />
+          <Text variant="label" color="rgba(255,255,255,0.75)">Commission {current.commissionBps / 100}%</Text>
         </Row>
-      </Card>
+      </View>
 
       {restaurants.length > 1 ? (
         <View style={{ gap: spacing.sm }}>
@@ -148,39 +155,42 @@ export function OutletScreen() {
         </>
       ) : null}
 
-      <Card padded={false} style={{ paddingHorizontal: spacing.lg }}>
-        <ListItem icon="time-outline" title="Order history" subtitle="Past and cancelled orders" onPress={() => router.push('/history')} />
-        <Divider inset={48} />
-        <ListItem icon="chatbubble-ellipses-outline" title="Partner support" subtitle="Payouts, menu, documents" onPress={() => router.push('/support/new')} />
-      </Card>
+      <SettingsGroup title="Outlet">
+        <SettingsRow icon="time-outline" title="Order history" subtitle="Past and cancelled orders" onPress={() => router.push('/history')} />
+      </SettingsGroup>
 
-      <Card padded={false} style={{ paddingHorizontal: spacing.lg }}>
-        <ListItem icon="shield-checkmark-outline" title="Privacy Policy" onPress={() => void Linking.openURL(`${env.webUrl}/privacy`)} />
-        <Divider inset={48} />
-        <ListItem icon="document-text-outline" title="Terms of Service" onPress={() => void Linking.openURL(`${env.webUrl}/terms`)} />
-      </Card>
+      <SettingsGroup title="Preferences">
+        <SettingsRow icon="color-palette-outline" title="Appearance" value={APPEARANCE_LABEL[appearance]} onPress={() => setAppearanceOpen(true)} />
+      </SettingsGroup>
 
-      <Card padded={false} style={{ paddingHorizontal: spacing.lg }}>
+      <SettingsGroup title="Help & legal">
+        <SettingsRow icon="chatbubble-ellipses-outline" title="Partner support" subtitle="Payouts, menu, documents" onPress={() => router.push('/support/new')} />
+        <SettingsRow icon="shield-checkmark-outline" title="Privacy policy" onPress={() => void Linking.openURL(`${env.webUrl}/privacy`)} />
+        <SettingsRow icon="document-text-outline" title="Terms of service" onPress={() => void Linking.openURL(`${env.webUrl}/terms`)} />
+      </SettingsGroup>
+
+      <SettingsGroup title="Account">
         {config.updateAvailable && config.apkUrl ? (
-          <>
-            <ListItem
-              icon="cloud-download-outline"
-              title={`Update to v${config.latestVersion}`}
-              subtitle={config.releaseNotes ?? 'Tap to download the latest APK'}
-              onPress={() => void Linking.openURL(config.apkUrl!)}
-            />
-            <Divider inset={48} />
-          </>
+          <SettingsRow icon="cloud-download-outline" title={`Update to v${config.latestVersion}`} subtitle={config.releaseNotes ?? 'Tap to download the latest version'} onPress={() => void Linking.openURL(config.apkUrl!)} />
         ) : null}
-        <ListItem icon="log-out-outline" title="Sign out" chevron={false} onPress={() => void signOut()} />
-        <Divider inset={48} />
-        <ListItem icon="trash-outline" title="Delete account" destructive chevron={false} onPress={deleteAccount} />
-      </Card>
+        <SettingsRow icon="log-out-outline" title="Sign out" chevron={false} onPress={() => void signOut()} />
+        <SettingsRow icon="trash-outline" title="Delete account" destructive chevron={false} onPress={deleteAccount} />
+      </SettingsGroup>
 
       <View style={{ alignItems: 'center', gap: spacing.xs, marginTop: spacing.md, marginBottom: spacing.xl, opacity: 0.8 }}>
         <Logo size={28} />
         <Text variant="caption" subtle>Bocardo Partner v{Constants.expoConfig?.version ?? '1.0.0'}</Text>
       </View>
+
+      <AppearanceSheet visible={appearanceOpen} onClose={() => setAppearanceOpen(false)} />
     </Screen>
   );
 }
+
+const OUTLET_BG = '#16222B';
+
+const styles = StyleSheet.create({
+  outlet: { borderRadius: radius.xl - 6, borderWidth: StyleSheet.hairlineWidth, marginTop: spacing.sm, overflow: 'hidden' },
+  badge: { width: 64, height: 64, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFF4D6', borderWidth: 2.5 },
+  strip: { flexWrap: 'wrap', borderTopWidth: StyleSheet.hairlineWidth, paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
+});

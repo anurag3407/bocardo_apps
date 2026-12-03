@@ -1,4 +1,5 @@
 import { Platform, useColorScheme, type ViewStyle } from 'react-native';
+import { usePreferences } from '@/core/preferences/preferences-store';
 
 /**
  * Bocardo design tokens (Material 3 roles), derived from the logo: sky blue disc, lime +
@@ -122,6 +123,14 @@ export function elevation(level: 1 | 2 | 3, t: ThemeColors): ViewStyle {
   });
 }
 
+/** The scheme in effect: the user's Appearance choice, or the OS setting when it is `system`. */
+export function useColorMode(): 'light' | 'dark' {
+  const system = useColorScheme();
+  const pref = usePreferences((s) => s.appearance);
+  if (pref !== 'system') return pref;
+  return system === 'dark' ? 'dark' : 'light';
+}
+
 export function useTheme(): ThemeColors {
-  return colors[useColorScheme() === 'dark' ? 'dark' : 'light'];
+  return colors[useColorMode()];
 }
