@@ -1,6 +1,6 @@
 {
   "name": "bocardo-customer",
-  "version": "0.0.9",
+  "version": "0.0.10",
   "main": "expo-router/entry",
   "dependencies": {
     "@config-plugins/react-native-webrtc": "^15.0.2",
