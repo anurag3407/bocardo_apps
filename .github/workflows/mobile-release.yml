@@ -228,7 +228,11 @@ jobs:
           [[ -x "$apksigner" ]] || { echo "::error::apksigner not found"; exit 1; }
           certs="$("$apksigner" verify --print-certs "$APK")"
           echo "$certs" | grep -i 'certificate SHA-1'
-          got="$(echo "$certs" | awk -F': ' '/Signer #1 certificate SHA-1 digest/ {print toupper($2)}')"
+          # apksigner prints "Signer #1 certificate SHA-1 digest: …" (v1) or "V2 Signer: certificate
+          # SHA-1 digest: …" (minSdk 24+ skips v1), one line per scheme; every scheme must agree
+          signers="$(echo "$certs" | awk -F'SHA-1 digest: ' '/certificate SHA-1 digest:/ {print toupper($2)}' | tr -d ' :\r' | sort -u)"
+          got="$signers"
+          [[ "$(printf '%s\n' "$signers" | grep -c .)" == 1 ]] || { echo "::error::APK has no or conflicting signer certificates: $signers"; exit 1; }
           want="$(echo "$EXPECTED_SHA1" | tr -d ':' | tr '[:lower:]' '[:upper:]')"
           if [[ "$got" == "5E8F16062EA3CD2C4A0D547876BAA6F38CABF625" ]]; then
             echo "::error::APK is signed with the public React Native debug key"; exit 1
