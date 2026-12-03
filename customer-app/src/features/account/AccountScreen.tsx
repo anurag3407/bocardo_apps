@@ -5,10 +5,12 @@ import { useState } from 'react';
 import { Alert, Linking, Pressable, StyleSheet, View } from 'react-native';
 import { errorMessage } from '@/core/api/api-error';
 import { getUsersMeQueryKey, useUsersMe, usersDeleteAccount, usersUpdate } from '@/core/api/generated/users/users';
+import { useActiveAppIcon } from '@/core/app-icon/use-app-icon';
 import { useAppConfig } from '@/core/app-config/use-app-config';
 import { signOut } from '@/core/auth/auth-actions';
 import { env } from '@/core/config/env';
-import { Button, Card, Divider, Gradient, Icon, IconButton, Input, ListItem, Logo, radius, Row, Screen, spacing, Text, useTheme, type IconName } from '@/ui';
+import { usePreferences } from '@/core/preferences/preferences-store';
+import { APPEARANCE_LABEL, AppearanceSheet, Button, Icon, Input, Logo, radius, Row, Screen, SettingsGroup, SettingsRow, spacing, Text, Toggle, useColorMode, useTheme, VegMark, type IconName } from '@/ui';
 
 export function AccountScreen() {
   const t = useTheme();
@@ -16,6 +18,10 @@ export function AccountScreen() {
   const config = useAppConfig();
   const qc = useQueryClient();
   const [name, setName] = useState<string | null>(null);
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
+  const { appearance, vegMode, setVegMode } = usePreferences();
+  const { activeIcon, availableIcons } = useActiveAppIcon();
+  const dark = useColorMode() === 'dark';
 
   const saveName = async () => {
     if (!name?.trim()) return;
@@ -47,27 +53,36 @@ export function AccountScreen() {
 
   const displayName = me.data?.fullName || 'Hungry human';
   const initial = displayName.trim()[0]?.toUpperCase() ?? 'B';
+  const contact = [me.data?.phone ? `+${me.data.phone}` : null, me.data?.email].filter(Boolean).join(' · ');
+  const iconName = availableIcons.find((i) => i.id === activeIcon)?.name.replace(/^Bocardo /, '') ?? 'Classic';
+  const supportPhone = config.data?.supportPhone;
 
   return (
-    <Screen scroll tone="surface" title="Account">
-      <Gradient name="hero" style={[styles.profile, styles.profileCard]}>
-        <View style={[styles.avatar, { backgroundColor: t.surfaceRaised }]}>
-          <Text variant="title" color={t.ink}>{initial}</Text>
-        </View>
-        <View style={{ flex: 1, gap: 2 }}>
-          {name === null ? (
-            <>
-              <Text variant="heading" color="#FFFFFF" numberOfLines={1}>{displayName}</Text>
-              <Text color="#FFFFFF" style={{ opacity: 0.85 }}>{me.data?.phone ? `+${me.data.phone}` : ''}</Text>
-            </>
-          ) : (
-            <Input value={name} onChangeText={setName} placeholder="Your name" autoFocus onSubmitEditing={saveName} returnKeyType="done" />
-          )}
-        </View>
-        {name === null ? (
-          <IconButton name="pencil" label="Edit name" onPress={() => setName(me.data?.fullName ?? '')} background="rgba(255,255,255,0.22)" color="#FFFFFF" />
-        ) : null}
-      </Gradient>
+    <Screen scroll tone="surface">
+      {/* profile: always a dark card, like a membership card; outlined in dark mode so it still has an edge */}
+      <View style={[styles.profile, { backgroundColor: dark ? t.surfaceRaised : PROFILE_BG, borderColor: dark ? t.border : 'transparent' }]}>
+        <Row gap={spacing.lg}>
+          <View style={[styles.avatar, { borderColor: t.sun }]}>
+            <Text variant="title" color="#8A5A00" style={{ fontSize: 28 }}>{initial}</Text>
+          </View>
+          <View style={{ flex: 1, gap: 3 }}>
+            {name === null ? (
+              <>
+                <Text variant="title" color="#FFFFFF" numberOfLines={1}>{displayName}</Text>
+                {contact ? <Text color="rgba(255,255,255,0.72)" numberOfLines={1}>{contact}</Text> : null}
+                <Pressable onPress={() => setName(me.data?.fullName ?? '')} accessibilityRole="button" accessibilityLabel="Edit profile" hitSlop={8}>
+                  <Row gap={2}>
+                    <Text variant="label" color="#FFFFFF">Edit profile</Text>
+                    <Icon name="caret-forward" size={12} color="#FFFFFF" />
+                  </Row>
+                </Pressable>
+              </>
+            ) : (
+              <Input value={name} onChangeText={setName} placeholder="Your name" autoFocus onSubmitEditing={saveName} returnKeyType="done" />
+            )}
+          </View>
+        </Row>
+      </View>
       {name !== null ? (
         <Row>
           <Button title="Cancel" kind="ghost" onPress={() => setName(null)} style={{ flex: 1 }} />
@@ -75,50 +90,52 @@ export function AccountScreen() {
         </Row>
       ) : null}
 
-      <View style={styles.tiles}>
-        <Tile icon="receipt" label="Your orders" hint="Track & reorder" bg={t.skySoft} fg={t.brandText} onPress={() => router.navigate('/orders')} />
-        <Tile icon="location" label="Addresses" hint="Home, work…" bg={t.limeSoft} fg={t.successText} onPress={() => router.push('/addresses')} />
-        <Tile icon="chatbubble-ellipses" label="Help" hint={config.data?.supportPhone ? `Call ${config.data.supportPhone}` : 'Talk to us'} bg={t.peachSoft} fg={t.accentText} onPress={() => router.push('/support/new')} />
-        <Tile icon="color-palette" label="App icon" hint="Diwali, Gold…" bg={t.grapeSoft} fg={t.grape} onPress={() => router.push('/settings/icon')} />
-      </View>
+      <Row gap={spacing.md}>
+        <Tile icon="receipt-outline" label="Your orders" hint="Track & reorder" onPress={() => router.navigate('/orders')} />
+        <Tile icon="location-outline" label="Addresses" hint="Home, work & more" onPress={() => router.push('/addresses')} />
+      </Row>
 
-      <Card padded={false} style={styles.group}>
-        <ListItem icon="shield-checkmark-outline" title="Privacy Policy" onPress={() => Linking.openURL(`${env.webUrl}/privacy`)} />
-        <Divider inset={48} />
-        <ListItem icon="document-text-outline" title="Terms of Service" onPress={() => Linking.openURL(`${env.webUrl}/terms`)} />
-      </Card>
+      <SettingsGroup title="Your preferences">
+        <SettingsRow leading={<VegMark veg />} title="Veg Mode" subtitle="Hide non-veg dishes across the app" right={<Toggle value={vegMode} onValueChange={setVegMode} tone="veg" accessibilityLabel="Veg mode" />} />
+        <SettingsRow icon="color-palette-outline" title="Appearance" value={APPEARANCE_LABEL[appearance]} onPress={() => setAppearanceOpen(true)} />
+        <SettingsRow icon="apps-outline" title="App icon" value={iconName} onPress={() => router.push('/settings/icon')} />
+      </SettingsGroup>
 
-      <Card padded={false} style={styles.group}>
+      <SettingsGroup title="Help & legal">
+        <SettingsRow icon="chatbubble-ellipses-outline" title="Help & support" subtitle={supportPhone ? `Raise a ticket or call ${supportPhone}` : 'Raise a ticket, we reply fast'} onPress={() => router.push('/support/new')} />
+        <SettingsRow icon="shield-checkmark-outline" title="Privacy policy" onPress={() => Linking.openURL(`${env.webUrl}/privacy`)} />
+        <SettingsRow icon="document-text-outline" title="Terms of service" onPress={() => Linking.openURL(`${env.webUrl}/terms`)} />
+      </SettingsGroup>
+
+      <SettingsGroup title="Account">
         {config.updateAvailable && config.apkUrl ? (
-          <>
-            <ListItem
-              icon="cloud-download-outline"
-              title={`Update to v${config.latestVersion}`}
-              subtitle={config.releaseNotes ?? 'Tap to download the latest APK'}
-              onPress={() => void Linking.openURL(config.apkUrl!)}
-            />
-            <Divider inset={48} />
-          </>
+          <SettingsRow icon="cloud-download-outline" title={`Update to v${config.latestVersion}`} subtitle={config.releaseNotes ?? 'Tap to download the latest version'} onPress={() => void Linking.openURL(config.apkUrl!)} />
         ) : null}
-        <ListItem icon="log-out-outline" title="Sign out" chevron={false} onPress={() => { qc.clear(); void signOut(); }} />
-        <Divider inset={48} />
-        <ListItem icon="trash-outline" title="Delete account" destructive chevron={false} onPress={deleteAccount} />
-      </Card>
+        <SettingsRow icon="log-out-outline" title="Sign out" chevron={false} onPress={() => { qc.clear(); void signOut(); }} />
+        <SettingsRow icon="trash-outline" title="Delete account" destructive chevron={false} onPress={deleteAccount} />
+      </SettingsGroup>
 
-      <View style={{ alignItems: 'center', gap: spacing.xs, marginTop: spacing.md, opacity: 0.8 }}>
+      <View style={{ alignItems: 'center', gap: spacing.xs, marginTop: spacing.sm, opacity: 0.8 }}>
         <Logo size={28} />
         <Text variant="caption" subtle>Bocardo v{Constants.expoConfig?.version ?? '1.0.0'}</Text>
       </View>
+
+      <AppearanceSheet visible={appearanceOpen} onClose={() => setAppearanceOpen(false)} />
     </Screen>
   );
 }
 
-function Tile({ icon, label, hint, bg, fg, onPress }: { icon: IconName; label: string; hint: string; bg: string; fg: string; onPress: () => void }) {
+const PROFILE_BG = '#16222B';
+
+function Tile({ icon, label, hint, onPress }: { icon: IconName; label: string; hint: string; onPress: () => void }) {
+  const t = useTheme();
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={({ pressed }) => [styles.tile, { backgroundColor: bg, transform: [{ scale: pressed ? 0.97 : 1 }] }]}>
-      <Icon name={icon} size={24} color={fg} />
-      <View style={{ gap: 1 }}>
-        <Text variant="subheading" style={{ fontWeight: '800' }}>{label}</Text>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={({ pressed }) => [styles.tile, { backgroundColor: t.surfaceRaised, opacity: pressed ? 0.7 : 1 }]}>
+      <View style={[styles.tileIcon, { backgroundColor: t.surface }]}>
+        <Icon name={icon} size={18} color={t.text} />
+      </View>
+      <View style={{ flex: 1, gap: 1 }}>
+        <Text variant="subheading" numberOfLines={1}>{label}</Text>
         <Text variant="caption" muted numberOfLines={1}>{hint}</Text>
       </View>
     </Pressable>
@@ -126,10 +143,8 @@ function Tile({ icon, label, hint, bg, fg, onPress }: { icon: IconName; label: s
 }
 
 const styles = StyleSheet.create({
-  profileCard: { borderRadius: radius.xl, padding: spacing.lg },
-  tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
-  tile: { flexBasis: '47%', flexGrow: 1, borderRadius: radius.lg, padding: spacing.lg, gap: spacing.md, minHeight: 104, justifyContent: 'space-between' },
-  profile: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  avatar: { width: 56, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center' },
-  group: { paddingHorizontal: spacing.lg, borderRadius: radius.lg },
+  profile: { borderRadius: radius.xl - 6, padding: spacing.lg, borderWidth: StyleSheet.hairlineWidth, marginTop: spacing.sm },
+  avatar: { width: 68, height: 68, borderRadius: 34, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFF4D6', borderWidth: 2.5 },
+  tile: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.md, borderRadius: radius.lg, padding: spacing.md, minHeight: 68 },
+  tileIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
 });

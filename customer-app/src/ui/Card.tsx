@@ -1,5 +1,5 @@
-import { Pressable, StyleSheet, useColorScheme, View, type ViewProps } from 'react-native';
-import { elevation, radius, spacing, useTheme } from './theme';
+import { Pressable, StyleSheet, View, type ViewProps } from 'react-native';
+import { elevation, radius, spacing, useColorMode, useTheme } from './theme';
 
 export interface CardProps extends ViewProps {
   onPress?: () => void;
@@ -10,7 +10,7 @@ export interface CardProps extends ViewProps {
 
 export function Card({ onPress, padded = true, variant = 'elevated', style, children, ...rest }: CardProps) {
   const t = useTheme();
-  const dark = useColorScheme() === 'dark';
+  const dark = useColorMode() === 'dark';
   const look =
     variant === 'tinted'
       ? { backgroundColor: t.brandSoft }

@@ -33,6 +33,11 @@ export interface RestaurantCard {
      * @minimum -9007199254740991
      * @maximum 9007199254740991
      */
+  vegDishCount: number;
+  /**
+     * @minimum -9007199254740991
+     * @maximum 9007199254740991
+     */
   distanceM: number;
   /**
      * @minimum -9007199254740991

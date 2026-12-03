@@ -6,6 +6,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { CatalogNearbySort } from './catalogNearbySort';
+import type { CatalogNearbyVegMode } from './catalogNearbyVegMode';
 
 export type CatalogNearbyParams = {
 /**
@@ -20,5 +21,6 @@ lat: number;
 lng: number;
 cuisine?: string;
 vegOnly?: boolean;
+vegMode?: CatalogNearbyVegMode;
 sort?: CatalogNearbySort;
 };

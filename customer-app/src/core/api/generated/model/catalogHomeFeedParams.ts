@@ -5,6 +5,7 @@
  * Customer, restaurant-partner, rider and admin endpoints. Money is in paise.
  * OpenAPI spec version: 1.0.0
  */
+import type { CatalogHomeFeedVegMode } from './catalogHomeFeedVegMode';
 
 export type CatalogHomeFeedParams = {
 /**
@@ -17,4 +18,5 @@ lat: number;
  * @maximum 180
  */
 lng: number;
+vegMode?: CatalogHomeFeedVegMode;
 };

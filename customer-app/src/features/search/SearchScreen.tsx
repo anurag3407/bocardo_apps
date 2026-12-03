@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useCatalogSearch } from '@/core/api/generated/catalog/catalog';
+import { usePreferences } from '@/core/preferences/preferences-store';
 import { CartBar } from '@/features/cart/CartBar';
 import { RestaurantCard } from '@/features/home/RestaurantCard';
 import { useDeliveryLocation } from '@/features/location/delivery-location-store';
@@ -22,8 +23,11 @@ export function SearchScreen() {
   }, [text]);
 
   const search = useCatalogSearch({ q, lat: location?.lat ?? 0, lng: location?.lng ?? 0 }, { query: { enabled: q.length >= 2 && !!location } });
-  const restaurants = search.data?.restaurants ?? [];
-  const dishes = search.data?.dishes ?? [];
+  const vegMode = usePreferences((s) => s.vegMode);
+  // Veg Mode: kitchens that serve veg, and only their veg dishes
+  // `!== 0` rather than `> 0`: an API older than vegDishCount leaves it undefined, so keep the kitchen
+  const restaurants = (search.data?.restaurants ?? []).filter((r) => !vegMode || r.vegDishCount !== 0);
+  const dishes = (search.data?.dishes ?? []).filter((d) => !vegMode || d.isVeg);
 
   return (
     <Screen>
@@ -49,7 +53,7 @@ export function SearchScreen() {
       ) : search.isLoading ? (
         <Loading />
       ) : !restaurants.length && !dishes.length ? (
-        <EmptyState icon="search-outline" title="No results" message={`Nothing nearby matches "${q}". Try a different dish or cuisine.`} />
+        <EmptyState icon="search-outline" title="No results" message={`Nothing nearby matches "${q}"${vegMode ? ' in Veg Mode' : ''}. Try a different dish or cuisine.`} />
       ) : (
         <ScrollView contentContainerStyle={{ gap: spacing.md, paddingBottom: 140 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           {restaurants.length ? <Text variant="overline" muted>Restaurants</Text> : null}

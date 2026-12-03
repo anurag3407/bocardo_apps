@@ -1,15 +1,16 @@
 import { Image } from 'expo-image';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Alert, ScrollView, SectionList, StyleSheet, View } from 'react-native';
+import { Alert, Pressable, ScrollView, SectionList, StyleSheet, View } from 'react-native';
 import { useCatalogDetail } from '@/core/api/generated/catalog/catalog';
 import { useCouponsList } from '@/core/api/generated/promotions/promotions';
 import type { MenuItem } from '@/core/api/generated/model';
 import { CartBar } from '@/features/cart/CartBar';
 import { quantityOf, useCart } from '@/features/cart/cart-store';
+import { usePreferences } from '@/core/preferences/preferences-store';
 import { useDeliveryLocation } from '@/features/location/delivery-location-store';
 import { formatDistance, formatPaise } from '@/lib/format';
-import { Badge, Card, Chip, ErrorState, Gradient, Icon, Loading, radius, RatingBadge, Row, spacing, Text, useTheme, type IconName } from '@/ui';
+import { Badge, Card, Chip, ErrorState, Gradient, Icon, Loading, radius, RatingBadge, Row, spacing, Text, useTheme, VegMark, type IconName } from '@/ui';
 import { ItemOptionsSheet, type ChosenOptions } from './ItemOptionsSheet';
 import { MenuItemRow } from './MenuItemRow';
 
@@ -26,7 +27,11 @@ export function RestaurantScreen() {
   const location = useDeliveryLocation((s) => s.location);
   const detail = useCatalogDetail(id, location ? { lat: location.lat, lng: location.lng } : {});
   const cart = useCart();
-  const [vegOnly, setVegOnly] = useState(false);
+  const vegMode = usePreferences((s) => s.vegMode);
+  const setVegMode = usePreferences((s) => s.setVegMode);
+  const [vegChip, setVegChip] = useState(false);
+  // Veg Mode hides non-veg dishes everywhere (Zomato-style); the chip is the one-off, per-menu filter
+  const vegOnly = vegMode || vegChip;
   const [bestsellers, setBestsellers] = useState(false);
   const [customising, setCustomising] = useState<MenuItem | null>(null);
   const coupons = useCouponsList({ restaurantId: id }, { query: { enabled: !!id, staleTime: 10 * 60_000 } });
@@ -138,8 +143,17 @@ export function RestaurantScreen() {
                 <Icon name="restaurant-outline" size={14} color={t.textSubtle} />
               </Row>
             </View>
+            {vegMode && !r.isVegOnly ? (
+              <View style={[styles.vegBanner, { backgroundColor: t.successSoft }]}>
+                <VegMark veg />
+                <Text variant="label" color={t.successText} style={{ flex: 1 }}>Veg Mode is on · showing only veg dishes</Text>
+                <Pressable onPress={() => setVegMode(false)} accessibilityRole="button" accessibilityLabel="Turn off Veg Mode" hitSlop={8}>
+                  <Text variant="label" color={t.successText} style={{ fontWeight: '800', textDecorationLine: 'underline' }}>Turn off</Text>
+                </Pressable>
+              </View>
+            ) : null}
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.sm }}>
-              {!r.isVegOnly ? <Chip label="Veg only" icon="leaf" active={vegOnly} onPress={() => setVegOnly((v) => !v)} /> : null}
+              {!r.isVegOnly && !vegMode ? <Chip label="Veg only" icon="leaf" active={vegChip} onPress={() => setVegChip((v) => !v)} /> : null}
               <Chip label="Bestseller" icon="star" active={bestsellers} onPress={() => setBestsellers((v) => !v)} />
             </ScrollView>
           </View>
@@ -153,11 +167,11 @@ export function RestaurantScreen() {
         renderItem={({ item }) => (
           <MenuItemRow item={item} quantity={cart.restaurantId === r.id ? quantityOf(cart.lines, item.id) : 0} disabled={!orderable} onAdd={() => onAdd(item)} onRemove={() => onRemove(item)} />
         )}
-        ListEmptyComponent={<Text muted center style={{ padding: spacing.xxl }}>No dishes match these filters.</Text>}
+        ListEmptyComponent={<Text muted center style={{ padding: spacing.xxl }}>{vegMode && !bestsellers ? 'No veg dishes on this menu right now.' : 'No dishes match these filters.'}</Text>}
       />
       <ItemOptionsSheet
         key={customising?.id}
-        item={customising}
+        item={customising && vegOnly ? withVegAddons(customising) : customising}
         onClose={() => setCustomising(null)}
         onAdd={(options) => {
           addLine(customising!, options);
@@ -167,6 +181,20 @@ export function RestaurantScreen() {
       <CartBar />
     </View>
   );
+}
+
+/**
+ * Veg dish, veg extras: drops non-veg add-ons, but only from groups that can still be completed
+ * (a required group keeps its full list rather than become impossible to satisfy).
+ */
+function withVegAddons(item: MenuItem): MenuItem {
+  const addonGroups = item.addonGroups
+    .map((g) => {
+      const veg = g.addons.filter((a) => a.isVeg);
+      return veg.length >= g.minSelect ? { ...g, addons: veg, maxSelect: Math.min(g.maxSelect, veg.length) } : g;
+    })
+    .filter((g) => g.addons.length);
+  return { ...item, addonGroups };
 }
 
 function Fact({ icon, color, text }: { icon: IconName; color: string; text: string }) {
@@ -184,6 +212,7 @@ const styles = StyleSheet.create({
   logo: { position: 'absolute', right: spacing.lg + spacing.md, bottom: spacing.xxxl + spacing.md, width: 56, height: 56, borderRadius: radius.md, borderWidth: 3 },
   offer: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.md, borderWidth: 1, borderStyle: 'dashed' },
   dashed: { borderTopWidth: 1, borderStyle: 'dashed' },
+  vegBanner: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.md },
   notice: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.lg, borderRadius: 14 },
   sectionHeader: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm, paddingTop: spacing.xl, marginTop: spacing.sm, borderTopWidth: 8, marginHorizontal: -spacing.lg, paddingHorizontal: spacing.lg },
 });

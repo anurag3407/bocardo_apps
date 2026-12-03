@@ -10,24 +10,8 @@ import { NamePrompt } from '@/features/account/NamePrompt';
 import { useEnsureDeliveryLocation } from '@/features/location/use-ensure-location';
 import { CartBar } from '@/features/cart/CartBar';
 import { formatPaise } from '@/lib/format';
-import {
-  Chip,
-  elevation,
-  EmptyState,
-  ErrorState,
-  Gradient,
-  Icon,
-  IconButton,
-  OfferCard,
-  radius,
-  Row,
-  Skeleton,
-  spacing,
-  Text,
-  useTheme,
-  type GradientName,
-  type IconName,
-} from '@/ui';
+import { usePreferences } from '@/core/preferences/preferences-store';
+import { Chip, elevation, EmptyState, ErrorState, Icon, OfferCard, radius, Row, Skeleton, spacing, Text, useColorMode, useTheme, type GradientName, type IconName } from '@/ui';
 import { RestaurantCard } from './RestaurantCard';
 import { DishTile, RestaurantTile } from './RestaurantTile';
 
@@ -56,15 +40,6 @@ const CUISINE_EMOJI: [RegExp, string][] = [
 ];
 const cuisineEmoji = (c: string) => CUISINE_EMOJI.find(([re]) => re.test(c))?.[1] ?? '🍽️';
 
-const SECTION_ICON: Record<string, { icon: IconName; color: 'brand' | 'accent' | 'success' | 'grape' | 'sun' }> = {
-  order_again: { icon: 'refresh-circle', color: 'brand' },
-  for_you: { icon: 'sparkles', color: 'grape' },
-  popular: { icon: 'flame', color: 'accent' },
-  fastest: { icon: 'flash', color: 'sun' },
-  top_rated: { icon: 'star', color: 'success' },
-  new: { icon: 'rocket', color: 'brand' },
-};
-
 const OFFER_GRADIENTS: GradientName[] = ['offer', 'brand', 'dusk', 'fresh'];
 
 function greeting() {
@@ -92,19 +67,22 @@ export function HomeScreen() {
   const { location, gpsError } = useEnsureDeliveryLocation();
   const me = useUsersMe({ query: { staleTime: 10 * 60_000 } });
   const firstName = me.data?.fullName?.trim().split(/\s+/)[0];
+  const vegMode = usePreferences((s) => s.vegMode);
+  const setVegMode = usePreferences((s) => s.setVegMode);
   const [cuisine, setCuisine] = useState<string | undefined>();
-  const [vegOnly, setVegOnly] = useState(false);
   const [sort, setSort] = useState<CatalogNearbySort | undefined>();
-  const narrowed = !!(cuisine || vegOnly || sort);
+  const narrowed = !!(cuisine || sort);
 
   const coords = { lat: location?.lat ?? 0, lng: location?.lng ?? 0 };
+  // Veg Mode (Zomato-style): kitchens that serve veg stay, their non-veg dishes are hidden in-app
+  const veg = vegMode ? ({ vegMode: 'true' } as const) : {};
   // one request renders the whole discovery page; the server caches per area
-  const feed = useCatalogHomeFeed(coords, { query: { enabled: !!location, staleTime: 2 * 60_000, retry: 1 } });
+  const feed = useCatalogHomeFeed({ ...coords, ...veg }, { query: { enabled: !!location, staleTime: 2 * 60_000, retry: 1 } });
   // an API without /home-feed (older deploy) or a failed feed falls back to the plain nearby list
   const filtering = narrowed || feed.isError;
   // filtered list only when the user narrows things down
   const nearby = useCatalogNearby(
-    { ...coords, cuisine, vegOnly: vegOnly || undefined, sort: sort ?? 'relevance' },
+    { ...coords, ...veg, cuisine, sort: sort ?? 'relevance' },
     { query: { enabled: !!location && filtering } },
   );
   const coupons = useCouponsList({}, { query: { enabled: !!location, staleTime: 10 * 60_000 } });
@@ -113,66 +91,72 @@ export function HomeScreen() {
   const open = (r: Restaurant) => router.push(`/restaurant/${r.id}`);
   const clearFilters = () => {
     setCuisine(undefined);
-    setVegOnly(false);
     setSort(undefined);
   };
 
-  const hero = (
-    <Gradient name="hero" style={[styles.hero, { paddingTop: insets.top + spacing.sm }]}>
+  const header = (
+    <View style={[styles.header, { paddingTop: insets.top + spacing.sm, backgroundColor: t.background }]}>
       <Row justify="space-between" gap={spacing.md}>
         <Pressable onPress={() => router.push('/addresses?pick=1')} accessibilityRole="button" accessibilityLabel="Change delivery location" style={{ flex: 1 }}>
           <Row gap={6}>
-            <Icon name="location" size={22} color={t.sun} />
-            <Text variant="heading" color="#FFFFFF" numberOfLines={1} style={{ flexShrink: 1 }}>{location?.label ?? 'Choose a location'}</Text>
-            <Icon name="chevron-down" size={18} color="#FFFFFF" />
+            <Icon name="location" size={22} color={t.accent} />
+            <Text variant="heading" numberOfLines={1} style={{ flexShrink: 1, fontSize: 18, fontWeight: '800' }}>{location?.label ?? 'Choose a location'}</Text>
+            <Icon name="chevron-down" size={16} color={t.text} />
           </Row>
-          <Text variant="caption" color="rgba(255,255,255,0.8)" style={{ marginLeft: 28 }} numberOfLines={1}>Delivering here</Text>
+          <Text variant="caption" muted style={{ marginLeft: 28 }} numberOfLines={1}>{firstName ? `Hi ${firstName} · ${greeting()}` : greeting()}</Text>
         </Pressable>
-        <IconButton name="person" label="Account" onPress={() => router.push('/account')} background="rgba(255,255,255,0.22)" color="#FFFFFF" />
+        <Pressable onPress={() => router.push('/account')} accessibilityRole="button" accessibilityLabel="Account and settings" hitSlop={6} style={[styles.avatar, { backgroundColor: t.brandSoft, borderColor: t.border }]}>
+          {firstName ? <Text variant="subheading" color={t.brandText} style={{ fontWeight: '800' }}>{firstName[0]!.toUpperCase()}</Text> : <Icon name="person" size={18} color={t.brandText} />}
+        </Pressable>
       </Row>
-      <View style={{ gap: 2 }}>
-        <Text variant="title" color="#FFFFFF" style={{ fontSize: 26, lineHeight: 32 }}>{firstName ? `Hi ${firstName} 👋` : 'Hungry? 😋'}</Text>
-        <Text color="rgba(255,255,255,0.88)">{greeting()}</Text>
-      </View>
-      <Pressable onPress={() => router.push('/search')} style={[styles.search, { backgroundColor: t.surfaceRaised }, elevation(2, t)]} accessibilityRole="search" accessibilityLabel="Search for dishes or restaurants">
-        <Icon name="search" size={20} color={t.brand} />
-        <Text muted style={{ flex: 1 }}>Search “biryani”, “pizza”…</Text>
-        <View style={[styles.searchDivider, { backgroundColor: t.border }]} />
-        <Icon name="mic-outline" size={18} color={t.textMuted} />
-      </Pressable>
-    </Gradient>
-  );
-
-  const quickFilters = (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.inset, { gap: spacing.sm, paddingVertical: spacing.xs }]}>
-      <Chip label="Pure veg" icon="leaf" active={vegOnly} onPress={() => setVegOnly((v) => !v)} />
-      {SORTS.map((s) => (
-        <Chip key={s.key} label={s.label} icon={s.icon} active={sort === s.key} onPress={() => setSort((cur) => (cur === s.key ? undefined : s.key))} />
-      ))}
-      {narrowed ? <Chip label="Clear" icon="close-circle" active={false} onPress={clearFilters} /> : null}
-    </ScrollView>
+      <Row gap={spacing.md}>
+        <Pressable onPress={() => router.push('/search')} style={[styles.search, { backgroundColor: t.surfaceRaised, borderColor: t.border }, elevation(1, t)]} accessibilityRole="search" accessibilityLabel="Search for a restaurant or a dish">
+          <Icon name="search" size={20} color={t.accent} />
+          <Text muted numberOfLines={1} style={{ flex: 1 }}>Restaurant name or a dish…</Text>
+          <View style={[styles.searchDivider, { backgroundColor: t.border }]} />
+          <Icon name="mic-outline" size={20} color={t.accent} />
+        </Pressable>
+        <VegModeSwitch value={vegMode} onChange={setVegMode} />
+      </Row>
+    </View>
   );
 
   const cuisines = feed.data?.cuisines ?? (nearby.data?.cuisines ?? []).map((name) => ({ name, count: 0 }));
-  const cuisineRail = cuisines.length ? (
-    <View style={{ gap: spacing.md }}>
-      <SectionTitle title="What’s on your mind?" />
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.inset, { gap: spacing.md }]}>
-        {cuisines.map((c, i) => {
+  const cuisineTabs = cuisines.length ? (
+    <View style={{ borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.border }}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.inset, { gap: spacing.lg }]}>
+        {[{ name: undefined as string | undefined, count: 0 }, ...cuisines].map((c, i) => {
           const active = cuisine === c.name;
-          const bg = [t.skySoft, t.limeSoft, t.sunSoft, t.peachSoft, t.grapeSoft][i % 5];
+          const label = c.name ?? 'All';
+          const bg = [t.surface, t.skySoft, t.limeSoft, t.sunSoft, t.peachSoft, t.grapeSoft][i % 6];
           return (
-            <Pressable key={c.name} onPress={() => setCuisine((cur) => (cur === c.name ? undefined : c.name))} accessibilityRole="button" accessibilityState={{ selected: active }} accessibilityLabel={c.count ? `${c.name}, ${c.count} restaurants` : c.name} style={styles.cuisine}>
-              <View style={[styles.cuisineDisc, { backgroundColor: bg, borderColor: active ? t.brand : 'transparent' }]}>
-                <Text style={{ fontSize: 34 }} accessible={false}>{cuisineEmoji(c.name)}</Text>
+            <Pressable
+              key={label}
+              onPress={() => setCuisine((cur) => (c.name === undefined || cur === c.name ? undefined : c.name))}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
+              accessibilityLabel={c.count ? `${label}, ${c.count} restaurants` : label}
+              style={styles.tab}>
+              <View style={[styles.tabDisc, { backgroundColor: bg }]}>
+                <Text style={{ fontSize: 30 }} accessible={false}>{c.name ? cuisineEmoji(c.name) : '🍽️'}</Text>
               </View>
-              <Text variant="caption" color={active ? t.brandText : t.text} style={{ fontWeight: active ? '800' : '600' }} numberOfLines={1}>{c.name}</Text>
+              <Text variant="label" color={active ? t.text : t.textMuted} style={{ fontWeight: active ? '800' : '600' }} numberOfLines={1}>{label}</Text>
+              <View style={[styles.tabBar, { backgroundColor: active ? t.brand : 'transparent' }]} />
             </Pressable>
           );
         })}
       </ScrollView>
     </View>
   ) : null;
+
+  const quickFilters = (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.inset, { gap: spacing.sm, paddingVertical: spacing.xs }]}>
+      {SORTS.map((s) => (
+        <Chip key={s.key} label={s.label} icon={s.icon} active={sort === s.key} onPress={() => setSort((cur) => (cur === s.key ? undefined : s.key))} />
+      ))}
+      {narrowed ? <Chip label="Clear" icon="close-circle" active={false} onPress={clearFilters} /> : null}
+    </ScrollView>
+  );
 
   const offersRail = (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} snapToInterval={300 + spacing.md} decelerationRate="fast" contentContainerStyle={[styles.inset, { gap: spacing.md }]}>
@@ -182,18 +166,16 @@ export function HomeScreen() {
           ))
         : [
             <OfferCard key="fast" title="Hot & fast" subtitle="Kitchens that deliver in record time near you" emoji="⚡" gradient="offer" cta="Fastest first" onPress={() => setSort('delivery_time')} />,
-            <OfferCard key="veg" title="Pure veg picks" subtitle="100% vegetarian kitchens around you" emoji="🥗" gradient="fresh" cta="Show veg" onPress={() => setVegOnly(true)} />,
             <OfferCard key="top" title="Crowd favourites" subtitle="The best-rated places in your area" emoji="⭐" gradient="dusk" cta="Top rated" onPress={() => setSort('rating')} />,
+            <OfferCard key="budget" title="Easy on the wallet" subtitle="Great food that doesn’t cost much" emoji="💸" gradient="fresh" cta="Budget picks" onPress={() => setSort('cost_low')} />,
           ]}
     </ScrollView>
   );
 
   const sectionRail = (s: HomeSection) => {
-    const meta = SECTION_ICON[s.key] ?? { icon: 'restaurant' as IconName, color: 'brand' as const };
-    const color = { brand: t.brand, accent: t.accent, success: t.success, grape: t.grape, sun: t.warning }[meta.color];
     return (
       <View key={s.key} style={{ gap: spacing.md }}>
-        <SectionTitle title={s.title} subtitle={s.subtitle} icon={meta.icon} iconColor={color} />
+        <SectionDivider title={s.title} />
         <FlatList
           horizontal
           data={s.restaurants}
@@ -206,18 +188,20 @@ export function HomeScreen() {
     );
   };
 
+  const list = filtering ? (nearby.data?.restaurants ?? []) : (feed.data?.restaurants ?? []);
+  const trending = feed.data?.trendingDishes ?? [];
+
   const discovery = feed.data ? (
-    <View style={{ gap: spacing.xl, paddingTop: spacing.lg }}>
-      {offersRail}
+    <View style={{ gap: spacing.xl, paddingTop: spacing.md }}>
       {quickFilters}
-      {cuisineRail}
+      {offersRail}
       {feed.data.sections.map(sectionRail)}
-      {feed.data.trendingDishes.length ? (
+      {trending.length ? (
         <View style={{ gap: spacing.md }}>
-          <SectionTitle title="Trending near you" subtitle="What your neighbours are ordering" icon="trending-up" iconColor={t.accent} />
+          <SectionDivider title="Trending near you" />
           <FlatList
             horizontal
-            data={feed.data.trendingDishes}
+            data={trending}
             keyExtractor={(d) => d.itemId}
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={[styles.inset, { gap: spacing.md }]}
@@ -225,15 +209,14 @@ export function HomeScreen() {
           />
         </View>
       ) : null}
-      <SectionTitle title="All restaurants" subtitle={`${feed.data.restaurants.length} delivering to you`} />
+      <SectionDivider title={`${list.length} restaurants delivering to you`} />
     </View>
   ) : null;
 
   const filteredHeader = (
-    <View style={{ gap: spacing.lg, paddingTop: spacing.lg }}>
+    <View style={{ gap: spacing.lg, paddingTop: spacing.md }}>
       {quickFilters}
-      {cuisineRail}
-      {nearby.data ? <Text variant="overline" muted style={styles.inset}>{nearby.data.restaurants.length} restaurants{cuisine ? ` · ${cuisine}` : ''}</Text> : null}
+      {nearby.data ? <SectionDivider title={`${nearby.data.restaurants.length} restaurants${cuisine ? ` · ${cuisine}` : ''}`} /> : null}
     </View>
   );
 
@@ -258,16 +241,10 @@ export function HomeScreen() {
     );
   }
 
-  const list = filtering ? (nearby.data?.restaurants ?? []) : (feed.data?.restaurants ?? []);
-
   return (
     <View style={{ flex: 1, backgroundColor: t.background }}>
-      {body ? (
-        <View style={{ flex: 1 }}>
-          {hero}
-          {body}
-        </View>
-      ) : (
+      {header}
+      {body ?? (
         <FlatList
           data={list}
           keyExtractor={(r) => r.id}
@@ -275,14 +252,18 @@ export function HomeScreen() {
           showsVerticalScrollIndicator={false}
           ListHeaderComponent={
             <>
-              {hero}
+              {cuisineTabs}
               {filtering ? filteredHeader : discovery}
             </>
           }
-          ListHeaderComponentStyle={{ marginBottom: spacing.md }}
+          ListHeaderComponentStyle={{ marginBottom: spacing.lg }}
           ItemSeparatorComponent={() => <View style={{ height: spacing.lg }} />}
           ListEmptyComponent={
-            <EmptyState icon="funnel-outline" title="No restaurants match" message="Try removing a filter." action={{ label: 'Clear filters', onPress: clearFilters }} />
+            vegMode && !narrowed ? (
+              <EmptyState icon="leaf-outline" title="No veg dishes here yet" message="None of the kitchens delivering here have veg dishes available right now." action={{ label: 'Turn off Veg Mode', onPress: () => setVegMode(false) }} />
+            ) : (
+              <EmptyState icon="funnel-outline" title="No restaurants match" message="Try removing a filter." action={{ label: 'Clear filters', onPress: clearFilters }} />
+            )
           }
           refreshing={filtering ? nearby.isRefetching : feed.isRefetching}
           onRefresh={() => (filtering ? nearby.refetch() : feed.refetch())}
@@ -299,48 +280,65 @@ export function HomeScreen() {
   );
 }
 
-function SectionTitle({ title, subtitle, icon, iconColor }: { title: string; subtitle?: string | null; icon?: IconName; iconColor?: string }) {
+/** Zomato's stacked "VEG / MODE" label over a small switch. */
+function VegModeSwitch({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
+  const t = useTheme();
+  // the border token is too faint for an "off" track against a white header
+  const off = useColorMode() === 'dark' ? '#3A4853' : '#B9C5CD';
   return (
-    <Row gap={spacing.sm} style={styles.inset}>
-      {icon ? <Icon name={icon} size={20} color={iconColor} /> : null}
-      <View style={{ flex: 1 }}>
-        <Text variant="heading" style={{ fontSize: 18 }}>{title}</Text>
-        {subtitle ? <Text variant="caption" muted>{subtitle}</Text> : null}
+    <Pressable onPress={() => onChange(!value)} accessibilityRole="switch" accessibilityLabel="Veg mode" accessibilityState={{ checked: value }} hitSlop={8} style={styles.veg}>
+      <Text style={[styles.vegLabel, { color: value ? t.veg : t.text }]}>{'VEG\nMODE'}</Text>
+      <View style={[styles.vegTrack, { backgroundColor: value ? t.veg : off, alignItems: value ? 'flex-end' : 'flex-start' }]}>
+        <View style={styles.vegKnob} />
       </View>
+    </Pressable>
+  );
+}
+
+/** Centered, letter-spaced section label between hairlines (Zomato's "— RECOMMENDED FOR YOU —"). */
+function SectionDivider({ title }: { title: string }) {
+  const t = useTheme();
+  return (
+    <Row gap={spacing.md} style={styles.inset}>
+      <View style={[styles.rule, { backgroundColor: t.border }]} />
+      <Text variant="overline" muted accessibilityRole="header" numberOfLines={1} style={{ letterSpacing: 1.6, flexShrink: 1 }}>{title}</Text>
+      <View style={[styles.rule, { backgroundColor: t.border }]} />
     </Row>
   );
 }
 
 function LoadingFeed({ label }: { label?: string }) {
   return (
-    <View style={{ gap: spacing.xl, paddingTop: spacing.xl }}>
+    <View style={{ gap: spacing.xl, paddingTop: spacing.lg }}>
       {label ? <Text muted center>{label}</Text> : null}
-      <View style={[styles.inset, { flexDirection: 'row', gap: spacing.md }]}>
-        <Skeleton width={300} height={132} radius={radius.lg} />
-        <Skeleton width={80} height={132} radius={radius.lg} />
-      </View>
-      <View style={[styles.inset, { flexDirection: 'row', gap: spacing.md }]}>
-        {[0, 1, 2, 3].map((i) => (
-          <Skeleton key={i} width={72} height={72} radius={36} />
+      <View style={[styles.inset, { flexDirection: 'row', gap: spacing.lg }]}>
+        {[0, 1, 2, 3, 4].map((i) => (
+          <Skeleton key={i} width={60} height={60} radius={30} />
         ))}
       </View>
-      <View style={[styles.inset, { flexDirection: 'row', gap: spacing.md }]}>
-        {[0, 1].map((i) => (
-          <View key={i} style={{ gap: spacing.sm }}>
-            <Skeleton width={168} height={180} radius={radius.lg} />
-            <Skeleton width={120} height={14} />
-          </View>
-        ))}
-      </View>
+      {[0, 1].map((i) => (
+        <View key={i} style={[styles.inset, { gap: spacing.sm }]}>
+          <Skeleton height={210} radius={22} />
+          <Skeleton width="60%" height={18} />
+          <Skeleton width="40%" height={14} />
+        </View>
+      ))}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   inset: { paddingHorizontal: spacing.lg },
-  hero: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xl, gap: spacing.lg, borderBottomLeftRadius: radius.xl, borderBottomRightRadius: radius.xl },
-  search: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, borderRadius: radius.lg, paddingHorizontal: spacing.lg, height: 54 },
+  header: { paddingHorizontal: spacing.lg, paddingBottom: spacing.md, gap: spacing.md, zIndex: 1 },
+  avatar: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth },
+  search: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.md, borderRadius: radius.md + 2, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: spacing.md, height: 50 },
   searchDivider: { width: 1, height: 22 },
-  cuisine: { alignItems: 'center', gap: spacing.sm, width: 80 },
-  cuisineDisc: { width: 76, height: 76, borderRadius: 38, alignItems: 'center', justifyContent: 'center', borderWidth: 2.5 },
+  veg: { alignItems: 'center', gap: 4 },
+  vegLabel: { fontSize: 10, lineHeight: 11, fontWeight: '900', textAlign: 'center', letterSpacing: 0.4 },
+  vegTrack: { width: 34, height: 18, borderRadius: 9, padding: 2, justifyContent: 'center' },
+  vegKnob: { width: 14, height: 14, borderRadius: 7, backgroundColor: '#FFFFFF', shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 1.5, shadowOffset: { width: 0, height: 1 }, elevation: 2 },
+  tab: { alignItems: 'center', gap: 6, paddingTop: spacing.xs, minWidth: 64 },
+  tabDisc: { width: 60, height: 60, borderRadius: 30, alignItems: 'center', justifyContent: 'center' },
+  tabBar: { height: 3, alignSelf: 'stretch', borderTopLeftRadius: 3, borderTopRightRadius: 3 },
+  rule: { flex: 1, height: StyleSheet.hairlineWidth },
 });

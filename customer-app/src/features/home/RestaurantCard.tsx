@@ -2,7 +2,7 @@ import { Image } from 'expo-image';
 import { StyleSheet, View } from 'react-native';
 import type { RestaurantCard as Restaurant } from '@/core/api/generated/model';
 import { formatDistance, formatPaise } from '@/lib/format';
-import { Badge, Card, Gradient, Icon, radius, RatingBadge, Row, spacing, Text, useTheme } from '@/ui';
+import { Badge, Card, Icon, radius, RatingBadge, Row, spacing, Text, useTheme } from '@/ui';
 
 const CLOSED_LABEL: Record<string, string> = {
   OUTSIDE_HOURS: 'Closed now',
@@ -11,7 +11,7 @@ const CLOSED_LABEL: Record<string, string> = {
   INACTIVE: 'Unavailable',
 };
 
-/** Full-bleed photo card for the home feed. `compact` is the thumbnail row used in search. */
+/** Photo-first card for the home feed (big cover, name + rating, one meta line). `compact` is the thumbnail row used in search. */
 export function RestaurantCard({ restaurant: r, onPress, compact }: { restaurant: Restaurant; onPress: () => void; compact?: boolean }) {
   const t = useTheme();
   const closed = !r.isOpen && r.closedReason ? CLOSED_LABEL[r.closedReason] : null;
@@ -33,16 +33,17 @@ export function RestaurantCard({ restaurant: r, onPress, compact }: { restaurant
     );
   }
 
+  const tag = r.cuisines.slice(0, 2).join(' · ');
   return (
-    <Card padded={false} onPress={onPress} accessibilityLabel={`${r.name}, ${r.cuisines.join(', ')}`}>
+    <Card padded={false} onPress={onPress} style={styles.card} accessibilityLabel={`${r.name}, ${r.cuisines.join(', ')}, ${etaRange(r.etaMinutes)}`}>
       <View>
         <Cover uri={r.coverImageUrl} style={styles.cover} />
-        <Gradient name="scrim" vertical style={styles.scrim} />
-        {r.isVegOnly ? <View style={styles.topLeft}><Badge label="Pure veg" tone="lime" icon="leaf" /></View> : null}
-        <View style={[styles.eta, { backgroundColor: t.surfaceRaised }]}>
-          <Icon name="time" size={13} color={t.successText} />
-          <Text variant="caption" style={{ fontWeight: '800' }}>{r.etaMinutes} min</Text>
-        </View>
+        {r.isVegOnly || tag ? (
+          <View style={styles.tag}>
+            {r.isVegOnly ? <View style={[styles.vegDot, { borderColor: t.lime }]}><View style={[styles.vegDotInner, { backgroundColor: t.lime }]} /></View> : null}
+            <Text variant="label" color="#FFFFFF" numberOfLines={1}>{r.isVegOnly ? `Pure veg${tag ? ` · ${tag}` : ''}` : tag}</Text>
+          </View>
+        ) : null}
         {closed ? (
           <View style={[StyleSheet.absoluteFill, styles.closed, { backgroundColor: t.overlay }]}>
             <Text variant="subheading" color={t.textInverse}>{closed}</Text>
@@ -51,20 +52,34 @@ export function RestaurantCard({ restaurant: r, onPress, compact }: { restaurant
       </View>
       <View style={styles.body}>
         <Row justify="space-between" gap={spacing.md}>
-          <Text variant="heading" numberOfLines={1} style={{ flex: 1 }}>{r.name}</Text>
-          {r.ratingCount > 0 ? <RatingBadge value={r.ratingAvg} /> : <Badge label="New" tone="brand" />}
+          <Text variant="heading" numberOfLines={1} style={styles.name}>{r.name}</Text>
+          {r.ratingCount > 0 ? <RatingBadge value={r.ratingAvg} size="lg" /> : <Badge label="New" tone="brand" />}
         </Row>
-        <Row justify="space-between" gap={spacing.md}>
-          <Text muted numberOfLines={1} style={{ flex: 1 }}>{r.cuisines.join(', ')}</Text>
-          {r.costForTwoPaise ? <Text variant="caption" muted>{formatPaise(r.costForTwoPaise)} for two</Text> : null}
+        <Row gap={spacing.sm}>
+          <Icon name="time-outline" size={15} color={t.successText} />
+          <Text variant="label" muted>{etaRange(r.etaMinutes)}</Text>
+          <Sep />
+          <Text variant="label" muted>{formatDistance(r.distanceM)}</Text>
+          {r.costForTwoPaise ? (
+            <>
+              <Sep />
+              <Text variant="label" muted numberOfLines={1} style={{ flexShrink: 1 }}>{formatPaise(r.costForTwoPaise)} for two</Text>
+            </>
+          ) : null}
         </Row>
-        <View style={[styles.meta, { borderTopColor: t.border }]}>
-          <Icon name="navigate-circle" size={15} color={t.brandText} />
-          <Text variant="caption" muted>{formatDistance(r.distanceM)} away</Text>
-        </View>
       </View>
     </Card>
   );
+}
+
+/** "25–30 mins": a range reads as an honest estimate rather than a promise. */
+function etaRange(min: number) {
+  return `${min}–${min + 5} mins`;
+}
+
+function Sep() {
+  const t = useTheme();
+  return <View style={{ width: StyleSheet.hairlineWidth * 2, height: 12, backgroundColor: t.border }} />;
 }
 
 function Cover({ uri, style }: { uri: string | null; style: object }) {
@@ -76,14 +91,18 @@ function Cover({ uri, style }: { uri: string | null; style: object }) {
   );
 }
 
+const CARD_RADIUS = 22;
+
 const styles = StyleSheet.create({
-  cover: { height: 188, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg },
-  scrim: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 80 },
-  topLeft: { position: 'absolute', top: spacing.md, left: spacing.md },
-  eta: { position: 'absolute', bottom: spacing.md, left: spacing.md, flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: radius.pill, paddingHorizontal: spacing.sm, paddingVertical: 4 },
-  closed: { alignItems: 'center', justifyContent: 'center', borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg },
-  body: { padding: spacing.md, paddingHorizontal: spacing.lg, gap: spacing.xs },
-  meta: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, borderTopWidth: StyleSheet.hairlineWidth, marginTop: spacing.sm, paddingTop: spacing.sm },
+  card: { borderRadius: CARD_RADIUS },
+  // round the photo, not the card: overflow clipping would also clip the iOS shadow
+  cover: { height: 210, borderTopLeftRadius: CARD_RADIUS, borderTopRightRadius: CARD_RADIUS },
+  tag: { position: 'absolute', top: spacing.md, left: spacing.md, maxWidth: '75%', flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(11,27,38,0.72)', borderRadius: radius.sm, paddingHorizontal: spacing.sm, paddingVertical: 4 },
+  vegDot: { width: 13, height: 13, borderWidth: 1.5, borderRadius: 3, alignItems: 'center', justifyContent: 'center' },
+  vegDotInner: { width: 5, height: 5, borderRadius: 3 },
+  closed: { alignItems: 'center', justifyContent: 'center', borderTopLeftRadius: CARD_RADIUS, borderTopRightRadius: CARD_RADIUS },
+  body: { paddingHorizontal: spacing.lg, paddingTop: spacing.md, paddingBottom: spacing.lg, gap: 6 },
+  name: { flex: 1, fontSize: 19, lineHeight: 24, fontWeight: '800' },
   compact: { flexDirection: 'row', gap: spacing.md, padding: spacing.sm },
   thumb: { width: 84, height: 84, borderRadius: radius.md },
 });

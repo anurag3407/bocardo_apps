@@ -1,6 +1,15 @@
 packages:
   - '.'
 
+minimumReleaseAgeExclude:
+  - 'expo'
+  - 'expo-*'
+  - '@expo/*'
+  - 'babel-preset-expo'
+
+patchedDependencies:
+  '@mozzius/expo-dynamic-app-icon@1.8.1': 'patches/@mozzius__expo-dynamic-app-icon@1.8.1.patch'
+
 allowBuilds:
   '@firebase/util': true
   esbuild: true

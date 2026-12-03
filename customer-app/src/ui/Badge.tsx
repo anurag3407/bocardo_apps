@@ -30,11 +30,20 @@ export function Badge({ label, tone = 'neutral', icon, solid }: { label: string;
   );
 }
 
-/** Zomato-style green rating chip. */
-export function RatingBadge({ value, count, size = 'md' }: { value: number; count?: number; size?: 'sm' | 'md' }) {
+/** Zomato-style green rating chip. `lg` is the feed-card pill: star first, bolder. */
+export function RatingBadge({ value, count, size = 'md' }: { value: number; count?: number; size?: 'sm' | 'md' | 'lg' }) {
   const t = useTheme();
+  const label = `Rated ${value.toFixed(1)}${count !== undefined ? ` from ${count} ratings` : ''}`;
+  if (size === 'lg') {
+    return (
+      <View accessible accessibilityLabel={label} style={[styles.ratingLg, { backgroundColor: t.rating }]}>
+        <Icon name="star" size={12} color={t.textInverse} />
+        <Text variant="label" color={t.textInverse} style={{ fontWeight: '800', fontSize: 14 }}>{value.toFixed(1)}</Text>
+      </View>
+    );
+  }
   return (
-    <View accessible style={[styles.rating, { backgroundColor: t.rating }, size === 'sm' && { paddingHorizontal: 5, paddingVertical: 1 }]} accessibilityLabel={`Rated ${value.toFixed(1)}${count !== undefined ? ` from ${count} ratings` : ''}`}>
+    <View accessible style={[styles.rating, { backgroundColor: t.rating }, size === 'sm' && { paddingHorizontal: 5, paddingVertical: 1 }]} accessibilityLabel={label}>
       <Text variant="caption" color={t.textInverse} style={{ fontWeight: '800' }}>{value.toFixed(1)}</Text>
       <Icon name="star" size={size === 'sm' ? 9 : 10} color={t.textInverse} />
       {count !== undefined ? <Text variant="caption" color={t.textInverse} style={{ opacity: 0.85 }}> · {count}</Text> : null}
@@ -59,6 +68,7 @@ export function VegMark({ veg }: { veg: boolean }) {
 
 const styles = StyleSheet.create({
   badge: { flexDirection: 'row', alignItems: 'center', gap: 3, borderRadius: radius.pill, paddingHorizontal: spacing.sm, paddingVertical: 3, alignSelf: 'flex-start' },
+  ratingLg: { flexDirection: 'row', alignItems: 'center', gap: 3, borderRadius: radius.sm, paddingHorizontal: 8, paddingVertical: 4 },
   rating: { flexDirection: 'row', alignItems: 'center', gap: 2, borderRadius: radius.sm - 2, paddingHorizontal: 6, paddingVertical: 2, alignSelf: 'flex-start' },
   mark: { width: 15, height: 15, borderWidth: 1.5, borderRadius: 3, alignItems: 'center', justifyContent: 'center' },
   dot: { width: 7, height: 7, borderRadius: 4 },
