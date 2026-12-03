@@ -32,7 +32,7 @@ export class CatalogController {
   @RateLimit(60, 60)
   @ZodResponse({ type: HomeFeedDto })
   homeFeed(@Query() q: HomeFeedQueryDto, @MaybeUser() user?: AuthUser) {
-    return this.home.feed(q.lat, q.lng, user?.id);
+    return this.home.feed(q.lat, q.lng, user?.id, q.vegMode);
   }
 
   @Public()

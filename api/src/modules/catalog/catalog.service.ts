@@ -61,6 +61,8 @@ export type CachedRestaurant = Omit<
   timezone: string;
   /** When it went live (verified_at, else created_at); drives the "New on Bocardo" row. */
   live_since?: string;
+  /** Active, in-stock veg dishes; drives Veg Mode. */
+  veg_item_count: number;
 };
 
 const NEARBY_TTL_S = 60;
@@ -101,6 +103,7 @@ export class CatalogService {
         c.cuisines.some((x) => x.toLowerCase() === q.cuisine!.toLowerCase()),
       );
     if (q.vegOnly) cards = cards.filter((c) => c.isVegOnly);
+    if (q.vegMode) cards = cards.filter((c) => c.vegDishCount > 0);
 
     if (q.sort === 'relevance') {
       const pop = await this.popularity.forPoint(q.lat, q.lng, found.rows.map((r) => r.id));
@@ -257,7 +260,8 @@ export class CatalogService {
         .orderBy(sql`st_distance(r.location, ${point(center.lat, center.lng)})`)
         .limit(NEARBY_LIMIT)
         .execute();
-      const hours = await this.hoursFor(rows.map((r) => r.id));
+      const ids = rows.map((r) => r.id);
+      const [hours, vegCounts] = await Promise.all([this.hoursFor(ids), this.vegItemCounts(ids)]);
       return rows.map(
         ({
           created_at,
@@ -275,10 +279,28 @@ export class CatalogService {
             busy_until: r.busy_until?.toISOString() ?? null,
             hours: hours.get(r.id) ?? [],
             live_since: (verified_at ?? created_at).toISOString(),
+            veg_item_count: vegCounts.get(r.id) ?? 0,
           };
         },
       );
     });
+  }
+
+  /** Orderable veg dishes per restaurant, in one grouped query. */
+  private async vegItemCounts(ids: string[]) {
+    const map = new Map<string, number>();
+    if (!ids.length) return map;
+    const rows = await this.db
+      .selectFrom('menu_items')
+      .select((eb) => ['restaurant_id', eb.fn.countAll<string>().as('n')])
+      .where('restaurant_id', 'in', ids)
+      .where('is_active', '=', true)
+      .where('in_stock', '=', true)
+      .where('is_veg', '=', true)
+      .groupBy('restaurant_id')
+      .execute();
+    for (const r of rows) map.set(r.restaurant_id, Number(r.n));
+    return map;
   }
 
   private async hoursFor(ids: string[], executor: Executor = this.db) {
@@ -321,6 +343,7 @@ export class CatalogService {
       ratingCount: r.rating_count,
       costForTwoPaise: r.cost_for_two_paise,
       isVegOnly: r.is_veg_only,
+      vegDishCount: r.veg_item_count,
       distanceM,
       etaMinutes: estimateDeliveryMinutes(r.avg_prep_minutes, distanceM),
       ...availability,

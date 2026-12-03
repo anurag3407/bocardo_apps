@@ -63,4 +63,5 @@ const L1_MAX_TTL_S = 20;
 const L1_MAX_ENTRIES = 2000;
 
 export const menuKey = (restaurantId: string) => `menu:${restaurantId}`;
-export const nearbyKey = (geohash: string) => `nearby:${geohash}`;
+// v2: rows carry veg_item_count; a new key keeps old-shape entries from being read after deploy
+export const nearbyKey = (geohash: string) => `nearby:v2:${geohash}`;

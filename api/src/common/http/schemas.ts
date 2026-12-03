@@ -9,6 +9,11 @@ export const LatLngQuery = z.object({
   lng: z.coerce.number().min(-180).max(180),
 });
 
+/** Query-string boolean: only "true"/"1" are true. (`z.coerce.boolean()` turns "false" into true.) */
+export const QueryBool = z
+  .enum(['true', 'false', '1', '0'])
+  .transform((v) => v === 'true' || v === '1');
+
 export const CursorQuery = z.object({
   cursor: z
     .string()

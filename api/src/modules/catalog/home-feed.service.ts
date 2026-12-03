@@ -34,8 +34,10 @@ export class HomeFeedService {
     private readonly cache: CatalogCache,
   ) {}
 
-  async feed(lat: number, lng: number, userId?: string): Promise<HomeFeedDto> {
-    const found = await this.catalog.deliverableCards(lat, lng);
+  async feed(lat: number, lng: number, userId?: string, vegMode = false): Promise<HomeFeedDto> {
+    const all = await this.catalog.deliverableCards(lat, lng);
+    // Veg Mode (Zomato-style): any kitchen with veg dishes stays; its non-veg dishes are hidden in-app
+    const found = all && vegMode ? onlyServingVeg(all) : all;
     if (!found || !found.cards.length) {
       return {
         serviceable: !!found,
@@ -146,24 +148,30 @@ export class HomeFeedService {
       serviceable: true,
       personalized,
       sections,
-      trendingDishes: await this.trendingDishes(pop.dishes, cards),
+      trendingDishes: await this.trendingDishes(pop.dishes, cards, vegMode),
       cuisines,
       restaurants: ranked,
     };
   }
 
   /** Area best-sellers that are orderable right now; falls back to marked bestsellers on day one. */
-  private async trendingDishes(popular: { itemId: string; orders: number }[], cards: Card[]) {
+  private async trendingDishes(
+    popular: { itemId: string; orders: number }[],
+    cards: Card[],
+    vegOnly: boolean,
+  ) {
     const openCards = new Map(cards.filter((c) => c.isOpen).map((c) => [c.id, c]));
     if (!openCards.size) return [];
     const counts = new Map(popular.map((d) => [d.itemId, d.orders]));
 
-    const rows = await this.db
+    let query = this.db
       .selectFrom('menu_items')
       .select(['id', 'name', 'price_paise', 'is_veg', 'image_url', 'restaurant_id', 'is_bestseller'])
       .where('restaurant_id', 'in', [...openCards.keys()])
       .where('is_active', '=', true)
-      .where('in_stock', '=', true)
+      .where('in_stock', '=', true);
+    if (vegOnly) query = query.where('is_veg', '=', true);
+    const rows = await query
       .where((eb) =>
         popular.length
           ? eb.or([eb('id', 'in', popular.map((d) => d.itemId)), eb('is_bestseller', '=', true)])
@@ -226,4 +234,13 @@ export class HomeFeedService {
       );
     });
   }
+}
+
+/** Keeps the restaurants (and their candidate rows) that have at least one orderable veg dish. */
+function onlyServingVeg<R extends { id: string }, C extends { id: string; vegDishCount: number }>(found: {
+  rows: R[];
+  cards: C[];
+}) {
+  const keep = new Set(found.cards.filter((c) => c.vegDishCount > 0).map((c) => c.id));
+  return { rows: found.rows.filter((r) => keep.has(r.id)), cards: found.cards.filter((c) => keep.has(c.id)) };
 }

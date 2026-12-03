@@ -1,6 +1,6 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
-import { LatLngQuery } from '../../common/http/schemas';
+import { LatLngQuery, QueryBool } from '../../common/http/schemas';
 
 const ClosedReason = z.enum(['INACTIVE', 'PAUSED', 'BUSY', 'OUTSIDE_HOURS']).nullable();
 
@@ -16,6 +16,8 @@ export const RestaurantCardSchema = z
     ratingCount: z.number().int(),
     costForTwoPaise: z.number().int().nullable(),
     isVegOnly: z.boolean(),
+    /** Orderable vegetarian dishes on the menu right now; Veg Mode lists kitchens where this is > 0. */
+    vegDishCount: z.number().int(),
     distanceM: z.number().int(),
     etaMinutes: z.number().int(),
     isOpen: z.boolean(),
@@ -26,7 +28,10 @@ export const RestaurantCardSchema = z
 export class NearbyQueryDto extends createZodDto(
   LatLngQuery.extend({
     cuisine: z.string().optional(),
+    /** Pure-veg kitchens only (the restaurant serves no non-veg at all). */
     vegOnly: z.coerce.boolean().optional(),
+    /** Veg Mode: kitchens with at least one orderable veg dish. */
+    vegMode: QueryBool.optional(),
     sort: z
       .enum(['relevance', 'rating', 'delivery_time', 'cost_low', 'cost_high'])
       .default('relevance'),
@@ -174,7 +179,12 @@ export const TrendingDishSchema = z
   })
   .meta({ id: 'TrendingDish' });
 
-export class HomeFeedQueryDto extends createZodDto(LatLngQuery) {}
+export class HomeFeedQueryDto extends createZodDto(
+  LatLngQuery.extend({
+    /** Veg Mode: only kitchens with veg dishes, and only veg trending dishes. */
+    vegMode: QueryBool.optional(),
+  }),
+) {}
 
 export class HomeFeedDto extends createZodDto(
   z.object({

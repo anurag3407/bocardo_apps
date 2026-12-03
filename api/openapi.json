@@ -521,6 +521,20 @@
               "maximum": 180,
               "type": "number"
             }
+          },
+          {
+            "name": "vegMode",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "0",
+                "1",
+                "true",
+                "false"
+              ]
+            }
           }
         ],
         "responses": {
@@ -578,6 +592,20 @@
             "in": "query",
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "name": "vegMode",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "0",
+                "1",
+                "true",
+                "false"
+              ]
             }
           },
           {
@@ -5823,6 +5851,11 @@
           "isVegOnly": {
             "type": "boolean"
           },
+          "vegDishCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
           "distanceM": {
             "type": "integer",
             "minimum": -9007199254740991,
@@ -5858,6 +5891,7 @@
           "ratingCount",
           "costForTwoPaise",
           "isVegOnly",
+          "vegDishCount",
           "distanceM",
           "etaMinutes",
           "isOpen",
