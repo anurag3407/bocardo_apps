@@ -53,9 +53,9 @@ export class MemoryKvStore implements KvStore {
     return entry ? (structuredClone(entry.value) as T) : null;
   }
 
-  async incr(key: string, ttlSeconds?: number) {
+  async incr(key: string, ttlSeconds?: number, by = 1) {
     const entry = this.live(key);
-    const next = Number(entry?.value ?? 0) + 1;
+    const next = Number(entry?.value ?? 0) + by;
     this.data.set(key, {
       value: next,
       expiresAt: entry?.expiresAt ?? (ttlSeconds ? Date.now() + ttlSeconds * 1000 : null),

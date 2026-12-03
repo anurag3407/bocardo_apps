@@ -218,8 +218,22 @@ Create three restricted keys in Google Cloud (Maps Platform):
 | android | Android apps: package + signing SHA-1 for each of the 3 apps | Maps SDK for Android | EAS env `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` |
 | console | HTTP referrer `https://admin.bocardo.in/*` | Maps JavaScript API | GitHub variable `ADMIN_GOOGLE_MAPS_API_KEY` |
 
-Set daily quotas on each API in the console as a hard budget, on top of the API's own
-`MAPS_DAILY_*` caps.
+**Cost controls.** The API keeps one daily cap per Google SKU (IST days, shared via Redis). Past a
+cap it degrades instead of paying:
+
+| Variable (in `API_ENV_FILE`) | Default | SKU | Past the cap |
+|---|---|---|---|
+| `MAPS_DAILY_ROUTES` | 1000 | Compute Routes (quotes, cached 12 h) | straight-line estimate |
+| `MAPS_DAILY_MATRIX_ELEMENTS` | 1500 | Route Matrix elements (dispatch, ≤5 riders, cached 3 min) | straight-line estimate |
+| `MAPS_DAILY_AUTOCOMPLETE` | 2000 | Autocomplete (free when the session ends in details) | Mapbox suggestions |
+| `MAPS_DAILY_PLACE_DETAILS` | 500 | Place Details Essentials | autocomplete hands over to Mapbox first |
+| `MAPS_DAILY_GEOCODES` | 300 | Geocoding (after the phone's free geocoder and a 24 h cache) | Mapbox |
+
+Google's free tier is about 10,000 calls a month per Essentials SKU, so the defaults bound a bad
+month at about $450 in total. Raise them from real usage (Cloud console → APIs → Metrics). The Android
+Maps SDK is free and unmetered. On top of this, `deploy/scripts/gcp-maps-guardrails.sh` sets hard
+GCP daily quotas (about 3× the caps, because the API's caps fail open if Redis is down), sets unused
+paid Places features to 0, and adds a monthly billing-budget email alert.
 
 ## 4. First deploy
 

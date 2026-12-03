@@ -79,9 +79,24 @@ export const envSchema = z
     MAPS_ROUTING_TIER: z.enum(['essentials', 'pro', 'enterprise']).default('essentials'),
     MAPBOX_ACCESS_TOKEN: optionalString,
     GOOGLE_MAPS_API_KEY: optionalString,
-    /** Hard daily caps on billable Google events; beyond them the API degrades to estimates. */
-    MAPS_DAILY_ROUTE_ELEMENTS: z.coerce.number().int().positive().default(10_000),
-    MAPS_DAILY_PLACES_CALLS: z.coerce.number().int().positive().default(10_000),
+    /**
+     * Hard daily caps (IST days) on billable Google calls, one per SKU. Beyond a cap the API
+     * degrades instead of paying: routes and ETAs to straight-line estimates, autocomplete and
+     * reverse geocoding to Mapbox (100k free a month). Google's free tier is ~10,000 calls a
+     * month per Essentials SKU (about 330 a day). The defaults sit a little above that, which
+     * bounds the worst month at roughly $450 in total. Raise them from real usage, not up front.
+     */
+    // Compute Routes (delivery quotes; cached 12 h per address-cell pair)
+    MAPS_DAILY_ROUTES: z.coerce.number().int().positive().default(1_000),
+    // Route Matrix elements (dispatch: ≤5 finalist riders per round; cached 3 min)
+    MAPS_DAILY_MATRIX_ELEMENTS: z.coerce.number().int().positive().default(1_500),
+    // Places Autocomplete requests: free inside a session that ends in place details, so this
+    // only bounds abandoned searches
+    MAPS_DAILY_AUTOCOMPLETE: z.coerce.number().int().positive().default(2_000),
+    // Place Details (Essentials fields): what a completed address search actually costs
+    MAPS_DAILY_PLACE_DETAILS: z.coerce.number().int().positive().default(500),
+    // Geocoding (reverse; the phone's own geocoder is tried first, then a 24 h cell cache)
+    MAPS_DAILY_GEOCODES: z.coerce.number().int().positive().default(300),
     /** Day cap for Mapbox matrix/route calls; beyond it the API degrades to estimates. */
     MAPS_DAILY_MAPBOX_ELEMENTS: z.coerce.number().int().positive().default(50_000),
 

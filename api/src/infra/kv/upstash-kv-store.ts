@@ -28,11 +28,11 @@ export class UpstashKvStore implements KvStore {
     return this.redis.getdel<T>(key);
   }
 
-  async incr(key: string, ttlSeconds?: number) {
-    if (!ttlSeconds) return this.redis.incr(key);
+  async incr(key: string, ttlSeconds?: number, by = 1) {
+    if (!ttlSeconds) return by === 1 ? this.redis.incr(key) : this.redis.incrby(key, by);
     const [count] = await this.redis
       .multi()
-      .incr(key)
+      .incrby(key, by)
       .expire(key, ttlSeconds, 'NX')
       .exec<[number, number]>();
     return count;

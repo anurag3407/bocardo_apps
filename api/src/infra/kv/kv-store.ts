@@ -18,8 +18,11 @@ export interface KvStore {
   del(...keys: string[]): Promise<void>;
   /** Atomic GETDEL: returns the value and removes the key in one operation. */
   getdel<T>(key: string): Promise<T | null>;
-  /** Increments and, on the first increment, sets the TTL (fixed-window counters). */
-  incr(key: string, ttlSeconds?: number): Promise<number>;
+  /**
+   * Increments by `by` (default 1) and, on the first increment, sets the TTL (fixed-window
+   * counters). One command whatever `by` is: Upstash bills per command.
+   */
+  incr(key: string, ttlSeconds?: number, by?: number): Promise<number>;
 
   sadd(key: string, ...members: string[]): Promise<void>;
   srem(key: string, ...members: string[]): Promise<void>;

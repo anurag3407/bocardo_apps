@@ -51,6 +51,19 @@ describe('maps guards', () => {
     await expect(budget.tryConsume('routes', 1)).resolves.toBe(false);
   });
 
+  it('keeps a separate cap per bucket and counts a batch as one increment', async () => {
+    const kv = new MemoryKvStore();
+    const incr = jest.spyOn(kv, 'incr');
+    const budget = new MapsBudget(kv, { routes: 2, matrix: 5 });
+    await expect(budget.tryConsume('matrix', 5)).resolves.toBe(true);
+    expect(incr).toHaveBeenCalledTimes(1);
+    await expect(budget.tryConsume('matrix', 1)).resolves.toBe(false);
+    // the matrix running dry leaves quotes untouched
+    await expect(budget.tryConsume('routes', 1)).resolves.toBe(true);
+    await expect(budget.exhausted('routes')).resolves.toBe(false);
+    await expect(budget.exhausted('matrix')).resolves.toBe(true);
+  });
+
   it('opens the breaker after repeated failures', () => {
     const breaker = new CircuitBreaker(2, 60_000);
     breaker.failure();

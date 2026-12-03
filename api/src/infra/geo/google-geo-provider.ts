@@ -65,13 +65,14 @@ export class GoogleGeoProvider implements GeoProvider {
     return this.tier === 'enterprise' ? durationS : Math.round(durationS * TWO_WHEELER_SPEEDUP);
   }
 
-  private async mayCall(elements: number): Promise<boolean> {
+  /** `routes` = Compute Routes (quotes); `matrix` = Route Matrix elements (dispatch). */
+  private async mayCall(bucket: 'routes' | 'matrix', elements: number): Promise<boolean> {
     if (this.breaker.open) return false;
-    return this.budget ? this.budget.tryConsume('routes', elements) : true;
+    return this.budget ? this.budget.tryConsume(bucket, elements) : true;
   }
 
   async route(from: LatLng, to: LatLng): Promise<RouteEstimate> {
-    if (!(await this.mayCall(1))) return this.fallback.route(from, to);
+    if (!(await this.mayCall('routes', 1))) return this.fallback.route(from, to);
     try {
       const res = await fetch(ROUTES_API_URL, {
         method: 'POST',
@@ -124,7 +125,7 @@ export class GoogleGeoProvider implements GeoProvider {
       return [...head, ...tail];
     }
 
-    if (!(await this.mayCall(origins.length))) {
+    if (!(await this.mayCall('matrix', origins.length))) {
       return this.fallback.etaToDestination(origins, destination);
     }
 

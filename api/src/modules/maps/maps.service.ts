@@ -16,6 +16,8 @@ const REVERSE_GEOCODE_TTL_S = 24 * 60 * 60;
 /** Mapbox suggestions carry coordinates; held until the customer picks one. */
 const FALLBACK_PLACE_TTL_S = 15 * 60;
 const TIMEOUT_MS = 3000;
+/** Place-details calls kept back for searches already showing Google suggestions. */
+const DETAILS_HEADROOM = 25;
 
 /**
  * Essentials-tier fields only. Adding displayName moves every request to the Pro SKU.
@@ -56,14 +58,18 @@ export class MapsService {
     @Inject(ENV) private readonly env: Env,
     @Inject(KV_STORE) private readonly kv: KvStore,
   ) {
-    this.budget = new MapsBudget(kv, env.MAPS_DAILY_PLACES_CALLS ?? 10_000);
+    this.budget = new MapsBudget(kv, {
+      autocomplete: env.MAPS_DAILY_AUTOCOMPLETE,
+      details: env.MAPS_DAILY_PLACE_DETAILS,
+      geocode: env.MAPS_DAILY_GEOCODES,
+    });
     this.allowMock = env.NODE_ENV !== 'production';
   }
 
-  private async googleKey(): Promise<string | null> {
+  private async googleKey(bucket: 'autocomplete' | 'details' | 'geocode'): Promise<string | null> {
     const key = this.env.GOOGLE_MAPS_API_KEY;
     if (!key || this.breaker.open) return null;
-    return (await this.budget.tryConsume('places')) ? key : null;
+    return (await this.budget.tryConsume(bucket)) ? key : null;
   }
 
   private failed(what: string, err: unknown) {
@@ -72,7 +78,13 @@ export class MapsService {
   }
 
   async autocomplete(dto: AutocompleteQueryDto): Promise<PlacePrediction[]> {
-    const key = await this.googleKey();
+    // A Google suggestion is useless if its place-details call will be refused, and the details
+    // call is also what makes the session's keystrokes free. Hand over to the fallback while
+    // there is still headroom for the sessions already in flight.
+    if (await this.budget.exhausted('details', DETAILS_HEADROOM)) {
+      return this.fallbackAutocomplete(dto);
+    }
+    const key = await this.googleKey('autocomplete');
     if (!key) return this.fallbackAutocomplete(dto);
 
     try {
@@ -135,7 +147,7 @@ export class MapsService {
     if (fallback) return fallback;
     if (cleanId.startsWith('mock-')) return this.allowMock ? mockPlace() : null;
 
-    const key = await this.googleKey();
+    const key = await this.googleKey('details');
     if (!key) return null;
 
     try {
@@ -182,7 +194,7 @@ export class MapsService {
     // the coordinates in the entry belong to whoever populated it
     if (cached) return { ...cached, lat: dto.lat, lng: dto.lng };
 
-    const key = await this.googleKey();
+    const key = await this.googleKey('geocode');
     if (!key) return this.fallbackReverseGeocode(dto.lat, dto.lng);
 
     try {

@@ -7,10 +7,14 @@ describe('MapsService', () => {
   let service: MapsService;
   const originalFetch = global.fetch;
 
-  const mockEnv = (apiKey?: string): Env =>
+  const mockEnv = (apiKey?: string, limits: Partial<Env> = {}): Env =>
     ({
       GOOGLE_MAPS_API_KEY: apiKey,
       MAPBOX_ACCESS_TOKEN: undefined,
+      MAPS_DAILY_AUTOCOMPLETE: 2_000,
+      MAPS_DAILY_PLACE_DETAILS: 500,
+      MAPS_DAILY_GEOCODES: 300,
+      ...limits,
     }) as unknown as Env;
 
   beforeEach(() => {
@@ -170,6 +174,55 @@ describe('MapsService', () => {
       expect(second?.label).toBe('MG Road, Bengaluru, Karnataka 560001');
       expect(second?.lat).toBe(lat + 0.00005);
       // Must not call Google API again!
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    });
+  });
+  describe('daily budgets', () => {
+    const session = '12345678-1234-1234-1234-123456789abc';
+    const googleSuggestions = {
+      ok: true,
+      json: async () => ({
+        suggestions: [{ placePrediction: { placeId: 'ChIJ1', text: { text: 'MG Road' } } }],
+      }),
+    } as unknown as Response;
+
+    it('keeps place details working after autocomplete spends its own budget', async () => {
+      const svc = new MapsService(mockEnv('k', { MAPS_DAILY_AUTOCOMPLETE: 1 } as Partial<Env>), kv);
+      const fetchSpy = jest.fn().mockResolvedValue(googleSuggestions);
+      global.fetch = fetchSpy;
+      await svc.autocomplete({ query: 'mg road', sessionToken: session });
+      // autocomplete is spent: the next one must not reach Google…
+      await svc.autocomplete({ query: 'mg road b', sessionToken: session });
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+      // …but the details call that closes the session still does
+      fetchSpy.mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          formattedAddress: 'MG Road, Bengaluru',
+          location: { latitude: 12.97, longitude: 77.6 },
+        }),
+      } as unknown as Response);
+      const place = await svc.placeDetails({ placeId: 'ChIJ1', sessionToken: session });
+      expect(place?.lat).toBe(12.97);
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+    });
+
+    it('stops offering Google suggestions before place details runs out', async () => {
+      const svc = new MapsService(
+        mockEnv('k', { MAPS_DAILY_PLACE_DETAILS: 30 } as Partial<Env>),
+        kv,
+      );
+      const fetchSpy = jest.fn().mockResolvedValue(googleSuggestions);
+      global.fetch = fetchSpy;
+      await expect(
+        svc.autocomplete({ query: 'mg road', sessionToken: session }),
+      ).resolves.toHaveLength(1);
+
+      // spend details down into the reserved headroom
+      const day = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+      await kv.incr(`maps:budget:details:${day}`, 60, 10);
+      await svc.autocomplete({ query: 'mg road b', sessionToken: session });
       expect(fetchSpy).toHaveBeenCalledTimes(1);
     });
   });

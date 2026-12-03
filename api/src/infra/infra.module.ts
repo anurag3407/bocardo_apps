@@ -146,7 +146,10 @@ const logger = new Logger('InfraModule');
       useFactory: (env: Env, kv: KvStore) => {
         if (env.GEO_PROVIDER === 'google') {
           if (env.GOOGLE_MAPS_API_KEY) {
-            const budget = new MapsBudget(kv, env.MAPS_DAILY_ROUTE_ELEMENTS);
+            const budget = new MapsBudget(kv, {
+              routes: env.MAPS_DAILY_ROUTES,
+              matrix: env.MAPS_DAILY_MATRIX_ELEMENTS,
+            });
             return new CachingGeoProvider(
               new GoogleGeoProvider(env.GOOGLE_MAPS_API_KEY, budget, env.MAPS_ROUTING_TIER),
               kv,
