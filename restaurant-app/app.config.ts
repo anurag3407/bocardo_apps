@@ -112,7 +112,7 @@ export default ({ config }: ConfigContext): ExpoConfig =>
     // keeps the Supabase session (SQLite) out of adb / cloud backups
     allowBackup: false,
     adaptiveIcon: {
-      backgroundColor: '#6CDCF9',
+      backgroundColor: '#0B1B26',
       foregroundImage: './assets/images/android-icon-foreground.png',
       backgroundImage: './assets/images/android-icon-background.png',
       monochromeImage: './assets/images/android-icon-monochrome.png',
@@ -127,7 +127,7 @@ export default ({ config }: ConfigContext): ExpoConfig =>
   },
   plugins: [
     'expo-router',
-    ['expo-splash-screen', { backgroundColor: '#6CDCF9', image: './assets/images/splash-icon.png', imageWidth: 180 }],
+    ['expo-splash-screen', { backgroundColor: '#0B1B26', image: './assets/images/splash-icon.png', imageWidth: 180 }],
     'expo-sqlite',
     ['expo-location', { locationWhenInUsePermission: 'Bocardo Partner uses your location to pin your outlet on the map.' }],
     // in-app calls need the microphone; don't let any plugin strip it
@@ -159,6 +159,13 @@ export default ({ config }: ConfigContext): ExpoConfig =>
           minSdkVersion: 24,
           ...sideloadApkOptions(),
           extraProguardRules: [
+            // WorkManager (pulled in by Firebase / expo-notifications) opens its Room database at process
+            // start, and Room creates the generated *_Impl class by reflection. Without this rule R8 strips
+            // that constructor and the release APK crashes before any JS runs:
+            //   Failed to create an instance of class androidx.work.impl.WorkDatabase
+            // The customer app used to get this rule only by accident, from expo-updates.
+            '-keep class * extends androidx.room.RoomDatabase { <init>(); }',
+            '-keep class * extends androidx.work.ListenableWorker { public <init>(android.content.Context, androidx.work.WorkerParameters); }',
             '-keep class org.webrtc.** { *; }',
             '-dontwarn org.webrtc.**',
           ].join('\n'),

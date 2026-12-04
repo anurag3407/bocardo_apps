@@ -53,10 +53,13 @@ function RootLayout() {
               <Stack.Screen name="menu/item" options={{ title: 'Item', presentation: 'modal' }} />
               <Stack.Screen name="history" options={{ title: 'Order history' }} />
               <Stack.Screen name="support/new" options={{ title: 'Support', presentation: 'modal' }} />
-              <Stack.Screen name="onboarding" options={{ headerShown: false }} />
             </Stack.Protected>
             <Stack.Protected guard={signedIn && !isPartner}>
               <Stack.Screen name="(onboarding)" options={{ headerShown: false }} />
+            </Stack.Protected>
+            {/* partners reopen it to edit and resubmit; applicants use it before approval. A screen
+                may only be declared once, so it sits under the shared guard. */}
+            <Stack.Protected guard={signedIn}>
               <Stack.Screen name="onboarding" options={{ headerShown: false }} />
             </Stack.Protected>
             <Stack.Protected guard={!signedIn}>

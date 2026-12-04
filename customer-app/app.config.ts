@@ -160,6 +160,13 @@ export default ({ config }: ConfigContext): ExpoConfig =>
           minSdkVersion: 24,
           ...sideloadApkOptions(),
           extraProguardRules: [
+            // WorkManager (pulled in by Firebase / expo-notifications) opens its Room database at process
+            // start, and Room creates the generated *_Impl class by reflection. Without this rule R8 strips
+            // that constructor and the release APK crashes before any JS runs:
+            //   Failed to create an instance of class androidx.work.impl.WorkDatabase
+            // The customer app used to get this rule only by accident, from expo-updates.
+            '-keep class * extends androidx.room.RoomDatabase { <init>(); }',
+            '-keep class * extends androidx.work.ListenableWorker { public <init>(android.content.Context, androidx.work.WorkerParameters); }',
             '-keepattributes *Annotation*',
             '-dontwarn com.razorpay.**',
             '-keep class com.razorpay.** { *; }',
