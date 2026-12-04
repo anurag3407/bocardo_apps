@@ -52,6 +52,9 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL }}
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
           NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: ${{ vars.ADMIN_GOOGLE_MAPS_API_KEY }}
+          NEXT_PUBLIC_POSTHOG_KEY: ${{ vars.POSTHOG_PROJECT_KEY }}
+          NEXT_PUBLIC_POSTHOG_HOST: ${{ vars.POSTHOG_HOST || 'https://us.i.posthog.com' }}
+          NEXT_PUBLIC_SENTRY_DSN: ${{ vars.ADMIN_SENTRY_DSN }}
         run: pnpm build
   deploy:
     name: Build & release admin on VPS
@@ -87,4 +90,9 @@ jobs:
         env:
           # admin.env does not carry it; without this the VPS build had no Maps key
           NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: ${{ vars.ADMIN_GOOGLE_MAPS_API_KEY }}
+          NEXT_PUBLIC_POSTHOG_KEY: ${{ vars.POSTHOG_PROJECT_KEY }}
+          NEXT_PUBLIC_POSTHOG_HOST: ${{ vars.POSTHOG_HOST || 'https://us.i.posthog.com' }}
+          NEXT_PUBLIC_SENTRY_DSN: ${{ vars.ADMIN_SENTRY_DSN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: deploy/scripts/deploy-admin.sh --sha "$(git rev-parse HEAD)"

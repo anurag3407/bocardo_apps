@@ -12,7 +12,7 @@
              (login, private broadcast channels)
 ```
 
-* **Supabase Auth** issues JWTs for all four apps (phone OTP for mobile, email + TOTP for admins). A
+* **Supabase Auth** issues JWTs for all four apps (phone OTP for mobile, email + password for admins). A
   Postgres *custom access token hook* stamps `app_roles` / `admin_role` into the token, so the API
   authorizes without a DB lookup per request. Tokens are verified locally against the project JWKS.
 * **All reads and writes go through the API.** Apps use Supabase only for auth and for subscribing to

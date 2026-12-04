@@ -443,7 +443,7 @@ export class AdminAccountsService {
     return { userId: profile.id, adminRole: input.adminRole };
   }
 
-  /** Everyone with console access, with sign-in and MFA state for the access review. */
+  /** Everyone with console access, with sign-in state for the access review. */
   async listAdmins(): Promise<AdminAccountListDto> {
     const rows = await sql<{
       id: string;
@@ -453,12 +453,9 @@ export class AdminAccountsService {
       admin_role: AdminRole;
       created_at: Date;
       last_sign_in_at: Date | null;
-      mfa: boolean;
     }>`
       select p.id, p.full_name, coalesce(u.email, p.email) as email, p.phone, p.admin_role,
-             p.created_at, u.last_sign_in_at,
-             exists (select 1 from auth.mfa_factors f
-                     where f.user_id = p.id and f.status = 'verified') as mfa
+             p.created_at, u.last_sign_in_at
       from public.profiles p
       left join auth.users u on u.id = p.id
       where p.admin_role is not null and 'admin' = any(p.roles) and p.deleted_at is null
@@ -470,7 +467,6 @@ export class AdminAccountsService {
       email: r.email,
       phone: r.phone,
       adminRole: r.admin_role,
-      mfaEnabled: !!r.mfa,
       lastSignInAt: r.last_sign_in_at ? new Date(r.last_sign_in_at).toISOString() : null,
       createdAt: new Date(r.created_at).toISOString(),
     }));

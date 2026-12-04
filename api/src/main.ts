@@ -1,4 +1,6 @@
+import './instrument';
 import 'reflect-metadata';
+import * as Sentry from '@sentry/node';
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
@@ -39,6 +41,7 @@ async function bootstrap() {
   app.enableCors({ origin: env.CORS_ORIGINS.split(',').map((o) => o.trim()), credentials: true });
   app.useGlobalFilters(new HttpExceptionFilter());
   app.enableShutdownHooks();
+  if (env.SENTRY_DSN) Sentry.setupFastifyErrorHandler(app.getHttpAdapter().getInstance());
 
   app
     .getHttpAdapter()

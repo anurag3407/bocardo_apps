@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { PaymentSession } from '@/core/payments/checkout';
 import { jsonStorage } from '@/core/storage/kv';
+import { track } from '@/core/telemetry';
 
 export interface CartLine {
   /** Same item + options merge into one line. */
@@ -66,12 +67,34 @@ export const useCart = create<CartState>()(
             ? state.lines.map((l) => (l.key === key ? { ...l, quantity: l.quantity + quantity, unitPricePaise: line.unitPricePaise } : l))
             : [...state.lines, { ...line, key, quantity }],
         });
+        track('item_added_to_cart', {
+          restaurant_id: restaurant.id,
+          restaurant_name: restaurant.name,
+          menu_item_id: line.menuItemId,
+          item_name: line.name,
+          is_veg: line.isVeg,
+          variant: line.variantName ?? null,
+          addons: line.addonIds.length,
+          unit_price: line.unitPricePaise / 100,
+          quantity,
+          cart_lines: existing ? state.lines.length : state.lines.length + 1,
+        });
         return true;
       },
       replaceWith: (restaurant, line) => {
+        track('cart_replaced', { from_restaurant_id: get().restaurantId, restaurant_id: restaurant.id, menu_item_id: line.menuItemId });
         set({ ...empty, restaurantId: restaurant.id, restaurantName: restaurant.name, lines: [{ ...line, key: lineKey(line), quantity: 1 }] });
       },
       setQuantity: (key, quantity) => {
+        const line = get().lines.find((l) => l.key === key);
+        if (line && quantity !== line.quantity) {
+          track(quantity < line.quantity ? 'item_removed_from_cart' : 'item_quantity_increased', {
+            restaurant_id: get().restaurantId,
+            menu_item_id: line.menuItemId,
+            item_name: line.name,
+            quantity,
+          });
+        }
         const lines = quantity <= 0 ? get().lines.filter((l) => l.key !== key) : get().lines.map((l) => (l.key === key ? { ...l, quantity } : l));
         set(lines.length ? { lines } : { ...empty });
       },
@@ -79,8 +102,14 @@ export const useCart = create<CartState>()(
         const lines = get().lines.filter((l) => !ids.includes(l.menuItemId));
         set(lines.length ? { lines } : { ...empty });
       },
-      setCoupon: (couponCode) => set({ couponCode }),
-      setTip: (tipPaise) => set({ tipPaise }),
+      setCoupon: (couponCode) => {
+        track(couponCode ? 'coupon_applied' : 'coupon_removed', { coupon_code: couponCode ?? get().couponCode });
+        set({ couponCode });
+      },
+      setTip: (tipPaise) => {
+        track('tip_selected', { tip: tipPaise / 100 });
+        set({ tipPaise });
+      },
       setPendingOrder: (pendingOrder) => set({ pendingOrder }),
       clear: () => set({ ...empty }),
     }),

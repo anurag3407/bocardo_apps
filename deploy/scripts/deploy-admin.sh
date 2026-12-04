@@ -39,6 +39,12 @@ DOCKER_BUILDKIT=1 docker build \
   --build-arg "NEXT_PUBLIC_SUPABASE_URL=$NEXT_PUBLIC_SUPABASE_URL" \
   --build-arg "NEXT_PUBLIC_SUPABASE_ANON_KEY=$NEXT_PUBLIC_SUPABASE_ANON_KEY" \
   --build-arg "NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=${NEXT_PUBLIC_GOOGLE_MAPS_API_KEY:-}" \
+  --build-arg "NEXT_PUBLIC_POSTHOG_KEY=${NEXT_PUBLIC_POSTHOG_KEY:-}" \
+  --build-arg "NEXT_PUBLIC_POSTHOG_HOST=${NEXT_PUBLIC_POSTHOG_HOST:-https://us.i.posthog.com}" \
+  --build-arg "NEXT_PUBLIC_SENTRY_DSN=${NEXT_PUBLIC_SENTRY_DSN:-}" \
+  --build-arg "NEXT_PUBLIC_RELEASE=bocardo-admin@${SHA:0:12}" \
+  --build-arg "SENTRY_ORG=${SENTRY_ORG:-}" \
+  ${SENTRY_AUTH_TOKEN:+--secret "id=sentry_token,env=SENTRY_AUTH_TOKEN"} \
   --tag "$ADMIN_IMAGE:$TAG" \
   "$REPO_ROOT/admin-panel"
 endgroup

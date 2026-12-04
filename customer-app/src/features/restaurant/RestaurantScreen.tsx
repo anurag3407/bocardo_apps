@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { Stack, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, SectionList, StyleSheet, View } from 'react-native';
 import { useCatalogDetail } from '@/core/api/generated/catalog/catalog';
 import { useCouponsList } from '@/core/api/generated/promotions/promotions';
@@ -13,6 +13,7 @@ import { formatDistance, formatPaise } from '@/lib/format';
 import { Badge, Card, Chip, ErrorState, Gradient, Icon, Loading, radius, RatingBadge, Row, spacing, Text, useTheme, VegMark, type IconName } from '@/ui';
 import { ItemOptionsSheet, type ChosenOptions } from './ItemOptionsSheet';
 import { MenuItemRow } from './MenuItemRow';
+import { track } from '@/core/telemetry';
 
 const CLOSED_COPY: Record<string, string> = {
   OUTSIDE_HOURS: 'Closed right now — check back during opening hours.',
@@ -35,6 +36,19 @@ export function RestaurantScreen() {
   const [bestsellers, setBestsellers] = useState(false);
   const [customising, setCustomising] = useState<MenuItem | null>(null);
   const coupons = useCouponsList({ restaurantId: id }, { query: { enabled: !!id, staleTime: 10 * 60_000 } });
+
+  const viewedId = useRef<string | null>(null);
+  useEffect(() => {
+    if (!detail.data || viewedId.current === detail.data.id) return;
+    const r = detail.data;
+    viewedId.current = r.id;
+    track('restaurant_viewed', {
+      restaurant_id: r.id,
+      restaurant_name: r.name,
+      rating: r.ratingAvg ?? null,
+      is_open: r.isOpen ?? null,
+    });
+  }, [detail.data]);
 
   if (detail.isLoading) return <Loading />;
   if (detail.error || !detail.data) return <ErrorState error={detail.error} onRetry={() => detail.refetch()} />;

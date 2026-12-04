@@ -29,6 +29,7 @@ import {
   useTheme,
   type IconName,
 } from '@/ui';
+import { track } from '@/core/telemetry';
 
 const LABELS: CreateAddressDtoLabel[] = ['home', 'work', 'other'];
 const LABEL_ICONS: Record<CreateAddressDtoLabel, IconName> = {
@@ -150,6 +151,7 @@ export function AddAddressScreen() {
         lng: pin.lng,
         isDefault: false,
       });
+      track('address_added', { label: form.label, serviceable: created.serviceable, city: form.city || null });
       await qc.invalidateQueries({ queryKey: getAddressesListQueryKey() });
       if (created.serviceable) {
         setLocation({

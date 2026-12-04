@@ -10,6 +10,7 @@ import { useCurrentRestaurant } from '@/features/outlet/selected-restaurant';
 import { EmptyState, ErrorState, Icon, Loading, radius, Row, Screen, spacing, Text, Toggle, toneColors, useTheme } from '@/ui';
 import { OrderCard } from './OrderCard';
 import { useRinger } from './use-ringer';
+import { track } from '@/core/telemetry';
 
 const SECTIONS = [
   { key: 'PLACED', title: 'New orders', short: 'New', tone: 'danger' },
@@ -63,6 +64,7 @@ export function OrdersBoardScreen() {
 
   const toggleOpen = async (isOpen: boolean) => {
     await partnerSetOpen(rid, { isOpen });
+    track(isOpen ? 'outlet_opened' : 'outlet_closed', { restaurant_id: rid });
     await refetchOutlet();
   };
 

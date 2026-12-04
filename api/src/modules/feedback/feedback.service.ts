@@ -4,15 +4,19 @@ import { sql } from 'kysely';
 import { AppError } from '../../common/errors/app-error';
 import { DB, type Db } from '../../infra/database/database';
 import type { SupportTicketsTable } from '../../infra/database/db.types';
+import { AnalyticsService } from '../../platform/analytics/analytics.service';
 import type { CreateTicketDto, RateOrderDto, TicketDto } from './feedback.dto';
 
 @Injectable()
 export class FeedbackService {
-  constructor(@Inject(DB) private readonly db: Db) {}
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    private readonly analytics: AnalyticsService,
+  ) {}
 
   /** One rating per delivered order; restaurant/rider averages are updated incrementally. */
   async rate(userId: string, orderId: string, input: RateOrderDto) {
-    await this.db.transaction().execute(async (tx) => {
+    const rated = await this.db.transaction().execute(async (tx) => {
       const order = await tx
         .selectFrom('orders')
         .select(['customer_id', 'status', 'restaurant_id', 'rider_id'])
@@ -56,6 +60,21 @@ export class FeedbackService {
           .where('id', '=', order.rider_id)
           .execute();
       }
+      return order;
+    });
+    void this.analytics.capture({
+      event: 'order_rated',
+      userId,
+      subjectId: `order:${orderId}`,
+      dedupeKey: `rating:${orderId}`,
+      properties: {
+        order_id: orderId,
+        restaurant_id: rated.restaurant_id,
+        rider_id: rated.rider_id,
+        restaurant_rating: input.restaurantRating,
+        rider_rating: input.riderRating ?? null,
+        has_comment: !!input.comment,
+      },
     });
   }
 
@@ -78,9 +97,7 @@ export class FeedbackService {
         throw AppError.notFound('Order');
     }
     // attachments must live in the caller's own storage folder
-    if (
-      input.attachments.some((path) => !path.startsWith(`${userId}/`) || path.includes('..'))
-    ) {
+    if (input.attachments.some((path) => !path.startsWith(`${userId}/`) || path.includes('..'))) {
       throw AppError.badRequest(
         'INVALID_ATTACHMENT',
         'Attachments must be uploaded to your own folder',
@@ -99,6 +116,19 @@ export class FeedbackService {
       })
       .returningAll()
       .executeTakeFirstOrThrow();
+    void this.analytics.capture({
+      event: 'support_ticket_created',
+      userId,
+      subjectId: `ticket:${row.id}`,
+      dedupeKey: `ticket:${row.id}`,
+      properties: {
+        ticket_id: row.id,
+        app: input.app,
+        category: input.category,
+        order_id: input.orderId ?? null,
+        attachments: input.attachments.length,
+      },
+    });
     return toTicket(row);
   }
 

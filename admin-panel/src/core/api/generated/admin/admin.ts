@@ -33,7 +33,14 @@ import type {
   AdminCancelDto,
   AdminCoupon,
   AdminCouponListDto,
+  AdminDataAppErrorsParams,
+  AdminDataExportParams,
+  AdminDataProductAnalyticsParams,
+  AdminDataRowsParams,
+  AdminInsightsAnalyticsCustomersParams,
+  AdminInsightsAnalyticsOperationsParams,
   AdminInsightsAnalyticsParams,
+  AdminInsightsAnalyticsPartnersParams,
   AdminInsightsApprovalsParams,
   AdminOpsLiveMapParams,
   AdminOpsOrdersParams,
@@ -53,6 +60,7 @@ import type {
   AnalyticsDto,
   AppConfigEntryDto,
   AppConfigListDto,
+  AppErrorsDto,
   ApprovalsDto,
   AuditPageDto,
   BlockUserDto,
@@ -62,14 +70,20 @@ import type {
   CreateCityDto,
   CreateCouponDto,
   CreateZoneDto,
+  CustomerAnalyticsDto,
+  DataRowsDto,
+  DataTableListDto,
   GrantAdminDto,
   GrantAdminResultDto,
   InviteAdminDto,
   InviteAdminResultDto,
   LiveMapDto,
   MarkPaidDto,
+  OpsAnalyticsDto,
   OverviewDto,
+  PartnerAnalyticsDto,
   PayoutPageDto,
+  ProductAnalyticsDto,
   ReassignDto,
   RestaurantDocumentsDto,
   RestaurantStatusDto,
@@ -3789,6 +3803,823 @@ export function useAdminInsightsAnalytics<TData = Awaited<ReturnType<typeof admi
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getAdminInsightsAnalyticsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getAdminInsightsAnalyticsOperationsUrl = (params?: AdminInsightsAnalyticsOperationsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/admin/analytics/operations?${stringifiedParams}` : `/admin/analytics/operations`
+}
+
+export const adminInsightsAnalyticsOperations = async (params?: AdminInsightsAnalyticsOperationsParams, options?: Parameters<typeof httpClient>[1]): Promise<OpsAnalyticsDto> => {
+
+  return httpClient<OpsAnalyticsDto>(getAdminInsightsAnalyticsOperationsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getAdminInsightsAnalyticsOperationsQueryKey = (params?: AdminInsightsAnalyticsOperationsParams,) => {
+    return [
+    `/admin/analytics/operations`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getAdminInsightsAnalyticsOperationsQueryOptions = <TData = Awaited<ReturnType<typeof adminInsightsAnalyticsOperations>>, TError = ErrorType<OpsAnalyticsDto>>(params?: AdminInsightsAnalyticsOperationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminInsightsAnalyticsOperations>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getAdminInsightsAnalyticsOperationsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof adminInsightsAnalyticsOperations>>> = ({ signal }) => adminInsightsAnalyticsOperations(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof adminInsightsAnalyticsOperations>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type AdminInsightsAnalyticsOperationsQueryResult = NonNullable<Awaited<ReturnType<typeof adminInsightsAnalyticsOperations>>>
+export type AdminInsightsAnalyticsOperationsQueryError = ErrorType<OpsAnalyticsDto>
+
+
+export function useAdminInsightsAnalyticsOperations<TData = Awaited<ReturnType<typeof adminInsightsAnalyticsOperations>>, TError = ErrorType<OpsAnalyticsDto>>(
+ params: undefined |  AdminInsightsAnalyticsOperationsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminInsightsAnalyticsOperations>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminInsightsAnalyticsOperations>>,
+          TError,
+          Awaited<ReturnType<typeof adminInsightsAnalyticsOperations>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useAdminInsightsAnalyticsOperations<TData = Awaited<ReturnType<typeof adminInsightsAnalyticsOperations>>, TError = ErrorType<OpsAnalyticsDto>>(
+ params?: AdminInsightsAnalyticsOperationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminInsightsAnalyticsOperations>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminInsightsAnalyticsOperations>>,
+          TError,
+          Awaited<ReturnType<typeof adminInsightsAnalyticsOperations>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useAdminInsightsAnalyticsOperations<TData = Awaited<ReturnType<typeof adminInsightsAnalyticsOperations>>, TError = ErrorType<OpsAnalyticsDto>>(
+ params?: AdminInsightsAnalyticsOperationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminInsightsAnalyticsOperations>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+
+export function useAdminInsightsAnalyticsOperations<TData = Awaited<ReturnType<typeof adminInsightsAnalyticsOperations>>, TError = ErrorType<OpsAnalyticsDto>>(
+ params?: AdminInsightsAnalyticsOperationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminInsightsAnalyticsOperations>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getAdminInsightsAnalyticsOperationsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getAdminInsightsAnalyticsPartnersUrl = (params?: AdminInsightsAnalyticsPartnersParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/admin/analytics/partners?${stringifiedParams}` : `/admin/analytics/partners`
+}
+
+export const adminInsightsAnalyticsPartners = async (params?: AdminInsightsAnalyticsPartnersParams, options?: Parameters<typeof httpClient>[1]): Promise<PartnerAnalyticsDto> => {
+
+  return httpClient<PartnerAnalyticsDto>(getAdminInsightsAnalyticsPartnersUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getAdminInsightsAnalyticsPartnersQueryKey = (params?: AdminInsightsAnalyticsPartnersParams,) => {
+    return [
+    `/admin/analytics/partners`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getAdminInsightsAnalyticsPartnersQueryOptions = <TData = Awaited<ReturnType<typeof adminInsightsAnalyticsPartners>>, TError = ErrorType<PartnerAnalyticsDto>>(params?: AdminInsightsAnalyticsPartnersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminInsightsAnalyticsPartners>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getAdminInsightsAnalyticsPartnersQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof adminInsightsAnalyticsPartners>>> = ({ signal }) => adminInsightsAnalyticsPartners(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof adminInsightsAnalyticsPartners>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type AdminInsightsAnalyticsPartnersQueryResult = NonNullable<Awaited<ReturnType<typeof adminInsightsAnalyticsPartners>>>
+export type AdminInsightsAnalyticsPartnersQueryError = ErrorType<PartnerAnalyticsDto>
+
+
+export function useAdminInsightsAnalyticsPartners<TData = Awaited<ReturnType<typeof adminInsightsAnalyticsPartners>>, TError = ErrorType<PartnerAnalyticsDto>>(
+ params: undefined |  AdminInsightsAnalyticsPartnersParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminInsightsAnalyticsPartners>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminInsightsAnalyticsPartners>>,
+          TError,
+          Awaited<ReturnType<typeof adminInsightsAnalyticsPartners>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useAdminInsightsAnalyticsPartners<TData = Awaited<ReturnType<typeof adminInsightsAnalyticsPartners>>, TError = ErrorType<PartnerAnalyticsDto>>(
+ params?: AdminInsightsAnalyticsPartnersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminInsightsAnalyticsPartners>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminInsightsAnalyticsPartners>>,
+          TError,
+          Awaited<ReturnType<typeof adminInsightsAnalyticsPartners>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useAdminInsightsAnalyticsPartners<TData = Awaited<ReturnType<typeof adminInsightsAnalyticsPartners>>, TError = ErrorType<PartnerAnalyticsDto>>(
+ params?: AdminInsightsAnalyticsPartnersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminInsightsAnalyticsPartners>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+
+export function useAdminInsightsAnalyticsPartners<TData = Awaited<ReturnType<typeof adminInsightsAnalyticsPartners>>, TError = ErrorType<PartnerAnalyticsDto>>(
+ params?: AdminInsightsAnalyticsPartnersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminInsightsAnalyticsPartners>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getAdminInsightsAnalyticsPartnersQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getAdminInsightsAnalyticsCustomersUrl = (params?: AdminInsightsAnalyticsCustomersParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/admin/analytics/customers?${stringifiedParams}` : `/admin/analytics/customers`
+}
+
+export const adminInsightsAnalyticsCustomers = async (params?: AdminInsightsAnalyticsCustomersParams, options?: Parameters<typeof httpClient>[1]): Promise<CustomerAnalyticsDto> => {
+
+  return httpClient<CustomerAnalyticsDto>(getAdminInsightsAnalyticsCustomersUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getAdminInsightsAnalyticsCustomersQueryKey = (params?: AdminInsightsAnalyticsCustomersParams,) => {
+    return [
+    `/admin/analytics/customers`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getAdminInsightsAnalyticsCustomersQueryOptions = <TData = Awaited<ReturnType<typeof adminInsightsAnalyticsCustomers>>, TError = ErrorType<CustomerAnalyticsDto>>(params?: AdminInsightsAnalyticsCustomersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminInsightsAnalyticsCustomers>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getAdminInsightsAnalyticsCustomersQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof adminInsightsAnalyticsCustomers>>> = ({ signal }) => adminInsightsAnalyticsCustomers(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof adminInsightsAnalyticsCustomers>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type AdminInsightsAnalyticsCustomersQueryResult = NonNullable<Awaited<ReturnType<typeof adminInsightsAnalyticsCustomers>>>
+export type AdminInsightsAnalyticsCustomersQueryError = ErrorType<CustomerAnalyticsDto>
+
+
+export function useAdminInsightsAnalyticsCustomers<TData = Awaited<ReturnType<typeof adminInsightsAnalyticsCustomers>>, TError = ErrorType<CustomerAnalyticsDto>>(
+ params: undefined |  AdminInsightsAnalyticsCustomersParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminInsightsAnalyticsCustomers>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminInsightsAnalyticsCustomers>>,
+          TError,
+          Awaited<ReturnType<typeof adminInsightsAnalyticsCustomers>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useAdminInsightsAnalyticsCustomers<TData = Awaited<ReturnType<typeof adminInsightsAnalyticsCustomers>>, TError = ErrorType<CustomerAnalyticsDto>>(
+ params?: AdminInsightsAnalyticsCustomersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminInsightsAnalyticsCustomers>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminInsightsAnalyticsCustomers>>,
+          TError,
+          Awaited<ReturnType<typeof adminInsightsAnalyticsCustomers>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useAdminInsightsAnalyticsCustomers<TData = Awaited<ReturnType<typeof adminInsightsAnalyticsCustomers>>, TError = ErrorType<CustomerAnalyticsDto>>(
+ params?: AdminInsightsAnalyticsCustomersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminInsightsAnalyticsCustomers>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+
+export function useAdminInsightsAnalyticsCustomers<TData = Awaited<ReturnType<typeof adminInsightsAnalyticsCustomers>>, TError = ErrorType<CustomerAnalyticsDto>>(
+ params?: AdminInsightsAnalyticsCustomersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminInsightsAnalyticsCustomers>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getAdminInsightsAnalyticsCustomersQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getAdminDataTablesUrl = () => {
+
+
+
+
+  return `/admin/data/tables`
+}
+
+export const adminDataTables = async ( options?: Parameters<typeof httpClient>[1]): Promise<DataTableListDto> => {
+
+  return httpClient<DataTableListDto>(getAdminDataTablesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getAdminDataTablesQueryKey = () => {
+    return [
+    `/admin/data/tables`
+    ] as const;
+    }
+
+
+export const getAdminDataTablesQueryOptions = <TData = Awaited<ReturnType<typeof adminDataTables>>, TError = ErrorType<DataTableListDto>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminDataTables>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getAdminDataTablesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof adminDataTables>>> = ({ signal }) => adminDataTables({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof adminDataTables>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type AdminDataTablesQueryResult = NonNullable<Awaited<ReturnType<typeof adminDataTables>>>
+export type AdminDataTablesQueryError = ErrorType<DataTableListDto>
+
+
+export function useAdminDataTables<TData = Awaited<ReturnType<typeof adminDataTables>>, TError = ErrorType<DataTableListDto>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminDataTables>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminDataTables>>,
+          TError,
+          Awaited<ReturnType<typeof adminDataTables>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useAdminDataTables<TData = Awaited<ReturnType<typeof adminDataTables>>, TError = ErrorType<DataTableListDto>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminDataTables>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminDataTables>>,
+          TError,
+          Awaited<ReturnType<typeof adminDataTables>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useAdminDataTables<TData = Awaited<ReturnType<typeof adminDataTables>>, TError = ErrorType<DataTableListDto>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminDataTables>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+
+export function useAdminDataTables<TData = Awaited<ReturnType<typeof adminDataTables>>, TError = ErrorType<DataTableListDto>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminDataTables>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getAdminDataTablesQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getAdminDataRowsUrl = (table: string,
+    params?: AdminDataRowsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/admin/data/tables/${table}/rows?${stringifiedParams}` : `/admin/data/tables/${table}/rows`
+}
+
+export const adminDataRows = async (table: string,
+    params?: AdminDataRowsParams, options?: Parameters<typeof httpClient>[1]): Promise<DataRowsDto> => {
+
+  return httpClient<DataRowsDto>(getAdminDataRowsUrl(table,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getAdminDataRowsQueryKey = (table: string,
+    params?: AdminDataRowsParams,) => {
+    return [
+    `/admin/data/tables/${table}/rows`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getAdminDataRowsQueryOptions = <TData = Awaited<ReturnType<typeof adminDataRows>>, TError = ErrorType<DataRowsDto>>(table: string,
+    params?: AdminDataRowsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminDataRows>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getAdminDataRowsQueryKey(table,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof adminDataRows>>> = ({ signal }) => adminDataRows(table,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: table !== null && table !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof adminDataRows>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type AdminDataRowsQueryResult = NonNullable<Awaited<ReturnType<typeof adminDataRows>>>
+export type AdminDataRowsQueryError = ErrorType<DataRowsDto>
+
+
+export function useAdminDataRows<TData = Awaited<ReturnType<typeof adminDataRows>>, TError = ErrorType<DataRowsDto>>(
+ table: string,
+    params: undefined |  AdminDataRowsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminDataRows>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminDataRows>>,
+          TError,
+          Awaited<ReturnType<typeof adminDataRows>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useAdminDataRows<TData = Awaited<ReturnType<typeof adminDataRows>>, TError = ErrorType<DataRowsDto>>(
+ table: string,
+    params?: AdminDataRowsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminDataRows>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminDataRows>>,
+          TError,
+          Awaited<ReturnType<typeof adminDataRows>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useAdminDataRows<TData = Awaited<ReturnType<typeof adminDataRows>>, TError = ErrorType<DataRowsDto>>(
+ table: string,
+    params?: AdminDataRowsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminDataRows>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+
+export function useAdminDataRows<TData = Awaited<ReturnType<typeof adminDataRows>>, TError = ErrorType<DataRowsDto>>(
+ table: string,
+    params?: AdminDataRowsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminDataRows>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getAdminDataRowsQueryOptions(table,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getAdminDataExportUrl = (table: string,
+    params?: AdminDataExportParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/admin/data/tables/${table}/export?${stringifiedParams}` : `/admin/data/tables/${table}/export`
+}
+
+export const adminDataExport = async (table: string,
+    params?: AdminDataExportParams, options?: Parameters<typeof httpClient>[1]): Promise<DataRowsDto> => {
+
+  return httpClient<DataRowsDto>(getAdminDataExportUrl(table,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getAdminDataExportQueryKey = (table: string,
+    params?: AdminDataExportParams,) => {
+    return [
+    `/admin/data/tables/${table}/export`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getAdminDataExportQueryOptions = <TData = Awaited<ReturnType<typeof adminDataExport>>, TError = ErrorType<DataRowsDto>>(table: string,
+    params?: AdminDataExportParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminDataExport>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getAdminDataExportQueryKey(table,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof adminDataExport>>> = ({ signal }) => adminDataExport(table,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: table !== null && table !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof adminDataExport>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type AdminDataExportQueryResult = NonNullable<Awaited<ReturnType<typeof adminDataExport>>>
+export type AdminDataExportQueryError = ErrorType<DataRowsDto>
+
+
+export function useAdminDataExport<TData = Awaited<ReturnType<typeof adminDataExport>>, TError = ErrorType<DataRowsDto>>(
+ table: string,
+    params: undefined |  AdminDataExportParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminDataExport>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminDataExport>>,
+          TError,
+          Awaited<ReturnType<typeof adminDataExport>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useAdminDataExport<TData = Awaited<ReturnType<typeof adminDataExport>>, TError = ErrorType<DataRowsDto>>(
+ table: string,
+    params?: AdminDataExportParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminDataExport>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminDataExport>>,
+          TError,
+          Awaited<ReturnType<typeof adminDataExport>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useAdminDataExport<TData = Awaited<ReturnType<typeof adminDataExport>>, TError = ErrorType<DataRowsDto>>(
+ table: string,
+    params?: AdminDataExportParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminDataExport>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+
+export function useAdminDataExport<TData = Awaited<ReturnType<typeof adminDataExport>>, TError = ErrorType<DataRowsDto>>(
+ table: string,
+    params?: AdminDataExportParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminDataExport>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getAdminDataExportQueryOptions(table,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getAdminDataProductAnalyticsUrl = (params?: AdminDataProductAnalyticsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/admin/product-analytics?${stringifiedParams}` : `/admin/product-analytics`
+}
+
+export const adminDataProductAnalytics = async (params?: AdminDataProductAnalyticsParams, options?: Parameters<typeof httpClient>[1]): Promise<ProductAnalyticsDto> => {
+
+  return httpClient<ProductAnalyticsDto>(getAdminDataProductAnalyticsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getAdminDataProductAnalyticsQueryKey = (params?: AdminDataProductAnalyticsParams,) => {
+    return [
+    `/admin/product-analytics`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getAdminDataProductAnalyticsQueryOptions = <TData = Awaited<ReturnType<typeof adminDataProductAnalytics>>, TError = ErrorType<ProductAnalyticsDto>>(params?: AdminDataProductAnalyticsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminDataProductAnalytics>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getAdminDataProductAnalyticsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof adminDataProductAnalytics>>> = ({ signal }) => adminDataProductAnalytics(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof adminDataProductAnalytics>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type AdminDataProductAnalyticsQueryResult = NonNullable<Awaited<ReturnType<typeof adminDataProductAnalytics>>>
+export type AdminDataProductAnalyticsQueryError = ErrorType<ProductAnalyticsDto>
+
+
+export function useAdminDataProductAnalytics<TData = Awaited<ReturnType<typeof adminDataProductAnalytics>>, TError = ErrorType<ProductAnalyticsDto>>(
+ params: undefined |  AdminDataProductAnalyticsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminDataProductAnalytics>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminDataProductAnalytics>>,
+          TError,
+          Awaited<ReturnType<typeof adminDataProductAnalytics>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useAdminDataProductAnalytics<TData = Awaited<ReturnType<typeof adminDataProductAnalytics>>, TError = ErrorType<ProductAnalyticsDto>>(
+ params?: AdminDataProductAnalyticsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminDataProductAnalytics>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminDataProductAnalytics>>,
+          TError,
+          Awaited<ReturnType<typeof adminDataProductAnalytics>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useAdminDataProductAnalytics<TData = Awaited<ReturnType<typeof adminDataProductAnalytics>>, TError = ErrorType<ProductAnalyticsDto>>(
+ params?: AdminDataProductAnalyticsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminDataProductAnalytics>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+
+export function useAdminDataProductAnalytics<TData = Awaited<ReturnType<typeof adminDataProductAnalytics>>, TError = ErrorType<ProductAnalyticsDto>>(
+ params?: AdminDataProductAnalyticsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminDataProductAnalytics>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getAdminDataProductAnalyticsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getAdminDataAppErrorsUrl = (params?: AdminDataAppErrorsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/admin/app-errors?${stringifiedParams}` : `/admin/app-errors`
+}
+
+export const adminDataAppErrors = async (params?: AdminDataAppErrorsParams, options?: Parameters<typeof httpClient>[1]): Promise<AppErrorsDto> => {
+
+  return httpClient<AppErrorsDto>(getAdminDataAppErrorsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getAdminDataAppErrorsQueryKey = (params?: AdminDataAppErrorsParams,) => {
+    return [
+    `/admin/app-errors`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getAdminDataAppErrorsQueryOptions = <TData = Awaited<ReturnType<typeof adminDataAppErrors>>, TError = ErrorType<AppErrorsDto>>(params?: AdminDataAppErrorsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminDataAppErrors>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getAdminDataAppErrorsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof adminDataAppErrors>>> = ({ signal }) => adminDataAppErrors(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof adminDataAppErrors>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type AdminDataAppErrorsQueryResult = NonNullable<Awaited<ReturnType<typeof adminDataAppErrors>>>
+export type AdminDataAppErrorsQueryError = ErrorType<AppErrorsDto>
+
+
+export function useAdminDataAppErrors<TData = Awaited<ReturnType<typeof adminDataAppErrors>>, TError = ErrorType<AppErrorsDto>>(
+ params: undefined |  AdminDataAppErrorsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminDataAppErrors>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminDataAppErrors>>,
+          TError,
+          Awaited<ReturnType<typeof adminDataAppErrors>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useAdminDataAppErrors<TData = Awaited<ReturnType<typeof adminDataAppErrors>>, TError = ErrorType<AppErrorsDto>>(
+ params?: AdminDataAppErrorsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminDataAppErrors>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminDataAppErrors>>,
+          TError,
+          Awaited<ReturnType<typeof adminDataAppErrors>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useAdminDataAppErrors<TData = Awaited<ReturnType<typeof adminDataAppErrors>>, TError = ErrorType<AppErrorsDto>>(
+ params?: AdminDataAppErrorsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminDataAppErrors>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+
+export function useAdminDataAppErrors<TData = Awaited<ReturnType<typeof adminDataAppErrors>>, TError = ErrorType<AppErrorsDto>>(
+ params?: AdminDataAppErrorsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminDataAppErrors>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getAdminDataAppErrorsQueryOptions(params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

@@ -6,6 +6,7 @@ import {
   HttpStatus,
   Logger,
 } from '@nestjs/common';
+import * as Sentry from '@sentry/node';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { ZodValidationException } from 'nestjs-zod';
 import { ZodError } from 'zod';
@@ -31,6 +32,16 @@ export class HttpExceptionFilter implements ExceptionFilter {
         `${request.method} ${request.url} → ${status}`,
         (exception as Error)?.stack,
       );
+      // Nest's filter swallows the error before Fastify's hook sees it, so report it here.
+      // A no-op when Sentry is not initialised.
+      Sentry.withScope((scope) => {
+        const user = (request as FastifyRequest & { user?: { id: string; roles?: string[] } }).user;
+        scope.setTag('request_id', String(request.id));
+        scope.setTag('route', request.routeOptions?.url ?? 'unknown');
+        scope.setTag('method', request.method);
+        if (user) scope.setUser({ id: user.id, segment: user.roles?.join(',') });
+        Sentry.captureException(exception);
+      });
     }
     void reply.status(status).send(body);
   }

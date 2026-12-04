@@ -169,6 +169,10 @@ export default ({ config }: ConfigContext): ExpoConfig =>
     '@react-native-firebase/auth',
     '@react-native-firebase/messaging',
     '@react-native-firebase/app-check',
+    // Crash reporting. Source maps + native symbols upload only when SENTRY_AUTH_TOKEN is set (CI);
+    // set SENTRY_DISABLE_AUTO_UPLOAD=true to build without it.
+    ['@sentry/react-native/expo', { organization: process.env.SENTRY_ORG, project: process.env.SENTRY_PROJECT ?? 'bocardo-rider', url: process.env.SENTRY_URL ?? 'https://sentry.io/' }],
+    'expo-localization',
     [
       'expo-build-properties',
       {

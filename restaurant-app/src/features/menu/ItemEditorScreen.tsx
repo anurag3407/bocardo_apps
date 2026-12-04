@@ -6,6 +6,7 @@ import { errorMessage } from '@/core/api/api-error';
 import { getPartnerMenuQueryKey, partnerCreateItem, partnerUpdateItem, usePartnerMenu } from '@/core/api/generated/partner/partner';
 import { useCurrentRestaurant } from '@/features/outlet/selected-restaurant';
 import { Button, Card, Chip, Divider, Input, ListItem, Row, Screen, Segmented, spacing, Text, Toggle, type IconName } from '@/ui';
+import { track } from '@/core/telemetry';
 
 /** Create or edit a dish. Variants/add-ons are managed via the API's options endpoint (admin tooling). */
 export function ItemEditorScreen() {
@@ -39,6 +40,7 @@ export function ItemEditorScreen() {
         ? await partnerUpdateItem(rid, existing.id, { ...body, isActive: form.isActive })
         : await partnerCreateItem(rid, { ...body, maxPerOrder: 10, sortOrder: 0 });
       qc.setQueryData(getPartnerMenuQueryKey(rid), updated);
+      track(existing ? 'menu_item_updated' : 'menu_item_created', { restaurant_id: rid, price: pricePaise / 100, is_veg: form.isVeg, is_bestseller: form.isBestseller });
       router.back();
     } catch (e) {
       Alert.alert('Could not save', errorMessage(e));

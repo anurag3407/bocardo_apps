@@ -8,6 +8,7 @@ import { RestaurantCard } from '@/features/home/RestaurantCard';
 import { useDeliveryLocation } from '@/features/location/delivery-location-store';
 import { formatPaise } from '@/lib/format';
 import { Card, Chip, Divider, EmptyState, Icon, Input, Loading, Screen, spacing, Text, useTheme, VegMark } from '@/ui';
+import { track } from '@/core/telemetry';
 
 const SUGGESTIONS = ['Biryani', 'Pizza', 'Burger', 'Dosa', 'Chinese', 'Rolls', 'Thali', 'Desserts'];
 
@@ -28,6 +29,19 @@ export function SearchScreen() {
   // `!== 0` rather than `> 0`: an API older than vegDishCount leaves it undefined, so keep the kitchen
   const restaurants = (search.data?.restaurants ?? []).filter((r) => !vegMode || r.vegDishCount !== 0);
   const dishes = (search.data?.dishes ?? []).filter((d) => !vegMode || d.isVeg);
+
+  // one event per settled query (after the 300 ms debounce and the response)
+  useEffect(() => {
+    if (q.length < 2 || !search.data) return;
+    track('search_performed', {
+      query: q.toLowerCase().slice(0, 60),
+      restaurants: restaurants.length,
+      dishes: dishes.length,
+      no_results: restaurants.length + dishes.length === 0,
+      veg_mode: vegMode,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search.data]);
 
   return (
     <Screen>

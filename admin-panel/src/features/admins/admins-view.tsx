@@ -1,6 +1,6 @@
 'use client';
 
-import { Check, Copy, KeyRound, Minus, ShieldCheck, ShieldOff, UserPlus } from 'lucide-react';
+import { Check, Copy, KeyRound, Minus, ShieldCheck, UserPlus } from 'lucide-react';
 import { Fragment, useMemo, useState } from 'react';
 import { Badge, Button, Card, ConfirmModal, DataTable, ErrorNote, Input, Modal, PageHeader, RoleGate, Select } from '@/components/ui';
 import {
@@ -35,8 +35,6 @@ export function AdminsView() {
     return [...out.entries()];
   }, [matrix]);
 
-  const withoutMfa = admins.data?.filter((a) => !a.mfaEnabled).length ?? 0;
-
   return (
     <RoleGate permission="admins.manage">
       <PageHeader
@@ -49,12 +47,6 @@ export function AdminsView() {
         }
       />
       <ErrorNote error={admins.error} />
-      {withoutMfa ? (
-        <p className="mb-4 flex items-center gap-2 rounded-xl border border-warning/30 bg-warning-soft px-3 py-2.5 text-sm text-warning">
-          <ShieldOff className="size-4 shrink-0" />
-          {withoutMfa} admin{withoutMfa > 1 ? 's have' : ' has'} not set up two-factor authentication. Production requires it at sign-in.
-        </p>
-      ) : null}
 
       <DataTable
         rows={admins.data}
@@ -86,10 +78,6 @@ export function AdminsView() {
                   {ROLE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </select>
               ),
-          },
-          {
-            header: '2FA',
-            cell: (a) => (a.mfaEnabled ? <Badge tone="success">on</Badge> : <Badge tone="warning">off</Badge>),
           },
           { header: 'Last sign-in', cell: (a) => <span className="text-xs text-muted">{formatDateTime(a.lastSignInAt)}</span> },
           {

@@ -4,6 +4,7 @@ import { limitedUseAppCheckToken } from '../security/app-check';
 import { unregisterPush } from '../notifications/push';
 import { clearLocationQueue } from '../location/background-tracking';
 import { supabase } from './supabase';
+import { resetUser, track } from '@/core/telemetry';
 
 type ConfirmationResult = Awaited<ReturnType<typeof signInWithPhoneNumber>>;
 
@@ -49,7 +50,9 @@ export async function sendOtp(phone: string) {
   try {
     const confirmation = await signInWithPhoneNumber(auth, phone);
     pendingConfirmation = { phone, confirmation };
+    track('otp_requested');
   } catch (err) {
+    track('otp_request_failed', { reason: (err as { code?: string }).code ?? 'unknown' });
     throw friendlyAuthError(err);
   }
 }
@@ -95,6 +98,7 @@ export async function verifyOtp(phone: string, token: string) {
 
   pendingConfirmation = null;
   await firebaseSignOut(getAuth()).catch(() => undefined);
+  track('signed_in', { method: 'phone_otp' });
 }
 
 /** Re-issues the JWT so newly granted roles (e.g. rider after onboarding) appear in claims. */
@@ -103,6 +107,8 @@ export async function refreshClaims() {
 }
 
 export async function signOut() {
+  track('signed_out');
+  resetUser();
   pendingConfirmation = null;
   await clearLocationQueue().catch(() => undefined);
   await unregisterPush();

@@ -2,14 +2,17 @@
 
 import clsx from 'clsx';
 import {
+  Activity,
   Bike,
   ChartLine,
   ChartPie,
   ClipboardCheck,
+  Database,
   KeyRound,
   LifeBuoy,
   LogOut,
   MapPinned,
+  MousePointerClick,
   Radar,
   ScrollText,
   Settings,
@@ -28,6 +31,8 @@ import { ROLE_LABEL, type Permission } from '@/core/auth/claims';
 import { supabase } from '@/core/auth/supabase-browser';
 import { useAccess } from '@/core/auth/use-access';
 import { useApprovalCounts } from '@/features/approvals/use-approvals';
+import { ConsentPreferencesLink } from '@/components/consent/consent-banner';
+import { resetTelemetry } from '@/core/telemetry/telemetry';
 
 type Counts = NonNullable<ReturnType<typeof useApprovalCounts>>;
 interface NavItem {
@@ -36,6 +41,8 @@ interface NavItem {
   icon: LucideIcon;
   permission: Permission;
   badge?: (c: Counts) => number;
+  /** Sections shown under the item while it is open (desktop). */
+  children?: { href: string; label: string }[];
 }
 
 const NAV: { group: string; items: NavItem[] }[] = [
@@ -43,7 +50,25 @@ const NAV: { group: string; items: NavItem[] }[] = [
     group: 'Insights',
     items: [
       { href: '/', label: 'Overview', icon: ChartPie, permission: 'dashboard.view' },
-      { href: '/analytics', label: 'Analytics', icon: ChartLine, permission: 'analytics.view' },
+      {
+        href: '/analytics',
+        label: 'Analytics',
+        icon: ChartLine,
+        permission: 'analytics.view',
+        children: [
+          { href: '/analytics', label: 'Growth & revenue' },
+          { href: '/analytics/operations', label: 'Operations' },
+          { href: '/analytics/partners', label: 'Partners' },
+          { href: '/analytics/customers', label: 'Customers' },
+        ],
+      },
+      { href: '/product', label: 'Product usage', icon: MousePointerClick, permission: 'analytics.view' },
+      { href: '/health', label: 'App health', icon: Activity, permission: 'errors.view' },
+    ],
+  },
+  {
+    group: 'Operations',
+    items: [
       {
         href: '/approvals',
         label: 'Approvals',
@@ -51,11 +76,6 @@ const NAV: { group: string; items: NavItem[] }[] = [
         permission: 'approvals.view',
         badge: (c) => c.restaurants + c.riders,
       },
-    ],
-  },
-  {
-    group: 'Operations',
-    items: [
       { href: '/live', label: 'Live ops', icon: Radar, permission: 'live.view' },
       { href: '/orders', label: 'Orders', icon: ShoppingBag, permission: 'orders.view' },
     ],
@@ -81,6 +101,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
     items: [
       { href: '/tickets', label: 'Support tickets', icon: LifeBuoy, permission: 'tickets.view', badge: (c) => c.tickets },
       { href: '/admins', label: 'Admins & roles', icon: KeyRound, permission: 'admins.manage' },
+      { href: '/data', label: 'Data explorer', icon: Database, permission: 'data.view' },
       { href: '/audit', label: 'Audit log', icon: ScrollText, permission: 'audit.view' },
       { href: '/settings', label: 'Settings', icon: Settings, permission: 'config.manage' },
     ],
@@ -94,6 +115,7 @@ export function Sidebar() {
   const counts = useApprovalCounts();
 
   const signOut = async () => {
+    resetTelemetry();
     await supabase.auth.signOut();
     router.replace('/login');
   };
@@ -120,9 +142,8 @@ export function Sidebar() {
               const active = n.href === '/' ? pathname === '/' : pathname.startsWith(n.href);
               const Icon = n.icon;
               const badge = counts && n.badge ? n.badge(counts) : 0;
-              return (
+              const link = (
                 <Link
-                  key={n.href}
                   href={n.href}
                   aria-current={active ? 'page' : undefined}
                   className={clsx(
@@ -143,6 +164,29 @@ export function Sidebar() {
                   ) : null}
                 </Link>
               );
+              const sub =
+                active && n.children ? (
+                  <div className="ml-[22px] hidden flex-col border-l border-white/10 pl-3 md:flex">
+                    {n.children.map((c) => {
+                      const on = c.href === n.href ? pathname === c.href : pathname.startsWith(c.href);
+                      return (
+                        <Link
+                          key={c.href}
+                          href={c.href}
+                          aria-current={on ? 'page' : undefined}
+                          className={clsx('rounded-lg px-2.5 py-1.5 text-[13px] transition', on ? 'font-semibold text-white' : 'text-white/55 hover:text-white')}>
+                          {c.label}
+                        </Link>
+                      );
+                    })}
+                  </div>
+                ) : null;
+              return (
+                <div key={n.href} className="flex shrink-0 flex-col gap-1 md:shrink">
+                  {link}
+                  {sub}
+                </div>
+              );
             })}
           </div>
         ))}
@@ -161,6 +205,7 @@ export function Sidebar() {
           <LogOut className="size-4" />
         </button>
       </div>
+      <ConsentPreferencesLink className="mx-3 mb-3 hidden text-left text-[11px] text-white/40 hover:text-white/70 md:block" />
     </aside>
   );
 }

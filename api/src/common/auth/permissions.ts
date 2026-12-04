@@ -49,7 +49,12 @@ export const PERMISSIONS = {
   'analytics.view': {
     roles: ['ops', 'finance', 'viewer'],
     group: 'Insights',
-    description: 'See analytics: trends, top restaurants and dishes',
+    description: 'See analytics: trends, top restaurants and dishes, product usage',
+  },
+  'errors.view': {
+    roles: ['ops', 'viewer'],
+    group: 'Insights',
+    description: 'See app health: crashes and errors from Sentry',
   },
   'approvals.view': {
     roles: ['ops', 'onboarding', 'support', 'finance'],
@@ -161,6 +166,16 @@ export const PERMISSIONS = {
   },
 
   'audit.view': { roles: ['finance'], group: 'Platform', description: 'Read the audit log' },
+  'data.view': {
+    roles: [],
+    group: 'Platform',
+    description: 'Browse every database table (read-only; secrets stay redacted)',
+  },
+  'data.export': {
+    roles: [],
+    group: 'Platform',
+    description: 'Download table rows as CSV (audited)',
+  },
   'config.manage': {
     roles: [],
     group: 'Platform',

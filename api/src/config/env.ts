@@ -52,8 +52,28 @@ export const envSchema = z
      * Falls back to APP_SECRET with a warning until operators rotate.
      */
     DEPLOY_SECRET: optionalString,
-    /** Require an AAL2 (TOTP) session for every admin request. */
-    REQUIRE_ADMIN_MFA: envBoolean.optional(),
+    /**
+     * Telemetry. Everything here is optional: without a key the matching integration is a no-op.
+     * SENTRY_DSN: API error + performance reporting. POSTHOG_API_KEY (project key, phc_…): server-side
+     * business events (order lifecycle, payments). The admin console reads PostHog and Sentry back
+     * through POSTHOG_PERSONAL_API_KEY (+ POSTHOG_PROJECT_ID) and SENTRY_AUTH_TOKEN (+ SENTRY_ORG).
+     */
+    SENTRY_DSN: optionalString,
+    SENTRY_ENVIRONMENT: optionalString,
+    SENTRY_TRACES_SAMPLE_RATE: z.coerce.number().min(0).max(1).default(0.1),
+    /** Read-only org token (scopes: org:read, project:read, event:read) for the console's App health page. */
+    SENTRY_AUTH_TOKEN: optionalString,
+    SENTRY_ORG: optionalString,
+    /** https://sentry.io, or https://de.sentry.io for EU-region orgs. */
+    SENTRY_API_URL: z.string().url().default('https://sentry.io'),
+    POSTHOG_API_KEY: optionalString,
+    /** Ingestion host: https://us.i.posthog.com or https://eu.i.posthog.com. */
+    POSTHOG_HOST: z.string().url().default('https://us.i.posthog.com'),
+    /** Personal API key with query:read, for the console's Product analytics page. */
+    POSTHOG_PERSONAL_API_KEY: optionalString,
+    POSTHOG_PROJECT_ID: optionalString,
+    /** Bump when the privacy notice changes materially: apps re-ask for consent. */
+    CONSENT_POLICY_VERSION: z.string().default('2026-12-04'),
     /** Permit the mock payment provider in production (staging only). */
     ALLOW_MOCK_PAYMENTS: envBoolean.default(false),
 
@@ -234,13 +254,6 @@ export const envSchema = z
         code: 'custom',
         path: ['APP_SECRET'],
         message: 'set a real secret in production',
-      });
-    }
-    if (env.REQUIRE_ADMIN_MFA === false) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['REQUIRE_ADMIN_MFA'],
-        message: 'must not be disabled in strict production',
       });
     }
     if (env.ALLOW_MOCK_PAYMENTS) {

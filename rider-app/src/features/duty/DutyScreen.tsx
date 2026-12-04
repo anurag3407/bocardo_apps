@@ -14,6 +14,7 @@ import { Card, elevation, ErrorState, Icon, Loading, Logo, radius, Row, Screen, 
 import { ApplyScreen } from '../onboarding/ApplyScreen';
 import { RiderKycStatusView } from '../onboarding/RiderKycStatusView';
 import { OfferModal } from './OfferModal';
+import { track } from '@/core/telemetry';
 
 export function DutyScreen() {
   const t = useTheme();
@@ -95,6 +96,7 @@ export function DutyScreen() {
         await ridersOffline();
         await stopTracking();
       }
+      track(next ? 'rider_went_online' : 'rider_went_offline', { has_trip: hasTrip });
       await qc.invalidateQueries({ queryKey: getRidersMeQueryKey() });
     } catch (e) {
       // Do not leave a foreground location service running for a rider the

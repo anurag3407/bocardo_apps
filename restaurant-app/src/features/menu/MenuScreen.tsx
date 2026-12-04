@@ -8,6 +8,7 @@ import type { SetStockDtoType } from '@/core/api/generated/model';
 import { useCurrentRestaurant } from '@/features/outlet/selected-restaurant';
 import { formatPaise } from '@/lib/format';
 import { Badge, Button, Card, ErrorState, Icon, Input, Loading, radius, Row, Screen, ScreenTitle, spacing, Text, Toggle, toneColors, useTheme, VegMark, type IconName, type Tone } from '@/ui';
+import { track } from '@/core/telemetry';
 
 /** Fast stock toggles during service, plus entry points to edit the menu. */
 export function MenuScreen() {
@@ -26,6 +27,7 @@ export function MenuScreen() {
     try {
       const updated = await partnerSetStock(rid, { type, id, inStock });
       qc.setQueryData(getPartnerMenuQueryKey(rid), updated);
+      track(inStock ? 'menu_stock_restored' : 'menu_marked_out_of_stock', { restaurant_id: rid, type, id });
     } catch (e) {
       Alert.alert('Could not update', errorMessage(e));
     }

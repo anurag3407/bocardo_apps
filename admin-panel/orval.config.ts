@@ -3,7 +3,7 @@ import { defineConfig } from 'orval';
 /** Typed admin API client generated from ../api/openapi.json — run `pnpm gen:api`. */
 export default defineConfig({
   bocardo: {
-    input: { target: '../api/openapi.json', filters: { tags: ['admin', 'users', 'health'] } },
+    input: { target: '../api/openapi.json', filters: { tags: ['admin', 'users', 'health', 'consent'] } },
     output: {
       mode: 'tags-split',
       target: 'src/core/api/generated',

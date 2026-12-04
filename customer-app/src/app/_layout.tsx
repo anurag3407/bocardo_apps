@@ -1,3 +1,4 @@
+import { initTelemetry, ConsentSheet, Sentry, TelemetryEffects } from '@/core/telemetry';
 import '@/core/notifications/push';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
@@ -12,10 +13,13 @@ import { ForceUpdateGate } from '@/features/shell/ForceUpdateGate';
 import { SignedInEffects } from '@/features/shell/SignedInEffects';
 import { CallLayer } from '@/features/calls/CallLayer';
 
+initTelemetry();
 SplashScreen.preventAutoHideAsync();
 startSessionSync();
 
-export default function RootLayout() {
+export default Sentry.wrap(RootLayout);
+
+function RootLayout() {
   const scheme = useColorMode();
   const t = useTheme();
   const status = useSession((s) => s.status);
@@ -30,6 +34,7 @@ export default function RootLayout() {
   return (
     <QueryClientProvider client={queryClient}>
       <AppIconSyncEffect />
+      <TelemetryEffects />
       <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
       <ThemeProvider value={navigationTheme(scheme === 'dark' ? DarkTheme : DefaultTheme, t)}>
         <ForceUpdateGate>
@@ -58,6 +63,7 @@ export default function RootLayout() {
             </Stack.Protected>
           </Stack>
         </ForceUpdateGate>
+        <ConsentSheet />
       </ThemeProvider>
     </QueryClientProvider>
   );

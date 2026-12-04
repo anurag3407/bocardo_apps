@@ -8,6 +8,7 @@ import { ridersAccept, ridersReject } from '@/core/api/generated/rider/rider';
 import { formatDistance, formatPaise } from '@/lib/format';
 import { Badge, Button, Card, Icon, IconBadge, radius, Row, spacing, Text, useTheme } from '@/ui';
 import { useRinger } from './use-ringer';
+import { track } from '@/core/telemetry';
 
 /** Full-screen, ringing delivery request with a hard countdown. */
 export function OfferModal({ offer, onResolved }: { offer: RiderOffer; onResolved: (accepted: boolean) => void }) {
@@ -30,8 +31,10 @@ export function OfferModal({ offer, onResolved }: { offer: RiderOffer; onResolve
     setBusy('accept');
     try {
       await ridersAccept(offer.offerId, { headers: { 'Idempotency-Key': `accept-${offer.offerId}-${Crypto.randomUUID().slice(0, 8)}` } });
+      track('rider_offer_accepted', { offer_id: offer.offerId, seconds_left: left });
       onResolved(true);
     } catch (e) {
+      track('rider_offer_accept_failed', { offer_id: offer.offerId, reason: isApiError(e) ? e.code : 'unknown' });
       Alert.alert(isApiError(e, 'OFFER_EXPIRED') || isApiError(e, 'ORDER_UNAVAILABLE') ? 'Order no longer available' : 'Could not accept', errorMessage(e));
       onResolved(false);
     }
@@ -40,6 +43,7 @@ export function OfferModal({ offer, onResolved }: { offer: RiderOffer; onResolve
   const reject = async () => {
     setBusy('reject');
     await ridersReject(offer.offerId, {}).catch(() => undefined);
+    track('rider_offer_declined', { offer_id: offer.offerId, seconds_left: left });
     onResolved(false);
   };
 

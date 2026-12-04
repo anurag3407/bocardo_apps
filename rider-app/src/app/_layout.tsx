@@ -1,5 +1,6 @@
 // Registers background tasks (location + FCM push) before anything else.
 import '@/core/location/background-tracking';
+import { initTelemetry, ConsentSheet, Sentry, TelemetryEffects } from '@/core/telemetry';
 import '@/core/notifications/push';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
@@ -13,10 +14,13 @@ import { ForceUpdateGate } from '@/features/shell/ForceUpdateGate';
 import { SignedInEffects } from '@/features/shell/SignedInEffects';
 import { CallLayer } from '@/features/calls/CallLayer';
 
+initTelemetry();
 SplashScreen.preventAutoHideAsync();
 startSessionSync();
 
-export default function RootLayout() {
+export default Sentry.wrap(RootLayout);
+
+function RootLayout() {
   const scheme = useColorMode();
   const t = useTheme();
   const { status, roles } = useSession();
@@ -33,6 +37,7 @@ export default function RootLayout() {
     <QueryClientProvider client={queryClient}>
       <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
       <ThemeProvider value={navigationTheme(scheme === 'dark' ? DarkTheme : DefaultTheme, t)}>
+        <TelemetryEffects />
         <ForceUpdateGate>
           {signedIn ? <SignedInEffects /> : null}
           {signedIn ? <CallLayer /> : null}
@@ -57,6 +62,7 @@ export default function RootLayout() {
             </Stack.Protected>
           </Stack>
         </ForceUpdateGate>
+        <ConsentSheet />
       </ThemeProvider>
     </QueryClientProvider>
   );

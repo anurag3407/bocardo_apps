@@ -10,7 +10,7 @@ export default function PrivacyPolicyPage() {
   return (
     <article className="prose prose-slate max-w-none bg-white p-6 sm:p-10 rounded-2xl shadow-sm border border-slate-200">
       <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 mb-2">Bocardo Privacy Policy</h1>
-      <p className="text-sm text-slate-500 mb-8">Effective Date: November 9, 2026 · Last Updated: November 9, 2026</p>
+      <p className="text-sm text-slate-500 mb-8">Effective Date: November 9, 2026 · Last Updated: December 4, 2026</p>
 
       <section className="mb-8">
         <h2 className="text-xl font-bold text-slate-800 mb-3">1. Introduction</h2>
@@ -57,7 +57,18 @@ export default function PrivacyPolicyPage() {
         <ul className="list-disc pl-6 space-y-1 text-slate-700">
           <li><strong>Push Notification Tokens:</strong> Firebase Cloud Messaging (FCM) device tokens to send order updates, dispatch notices, and delivery alerts.</li>
           <li><strong>Device &amp; Security Telemetry:</strong> Device model, operating system version, and Firebase App Check integrity tokens to prevent SMS toll fraud and bot abuse.</li>
+          <li><strong>Crash Reports (essential):</strong> When an app or our servers crash, we collect the error, the screen it happened on, app version and device model. Crash reports are anonymous unless you allow analytics, in which case they include your account ID so we can help you.</li>
         </ul>
+
+        <h3 className="text-lg font-semibold text-slate-800 mt-4 mb-2">F. Usage Analytics (only with your consent)</h3>
+        <p className="text-slate-700 leading-relaxed">
+          If you choose &quot;Allow&quot; / &quot;Accept all&quot; when we ask, we record how you use our apps: screens you open, buttons you tap (such as viewing a
+          restaurant, adding to cart or starting checkout), app performance, approximate region, device and app version. This is linked to a
+          pseudonymous account ID, never to your phone number, name or address. If you choose &quot;Essential only&quot;, no usage analytics are
+          collected about you; order and payment events are then counted only anonymously in aggregate. You can change your choice at any time in
+          <em> Settings → Privacy &amp; data</em> in the apps, or via &quot;Cookie preferences&quot; on our websites. We keep a record of each choice
+          (time, app, policy version) as proof of consent, as required by the Digital Personal Data Protection Act, 2023.
+        </p>
       </section>
 
       <section className="mb-8">
@@ -70,6 +81,8 @@ export default function PrivacyPolicyPage() {
           <li>To provide customer support and resolve order tickets.</li>
           <li>To detect, investigate, and prevent fraudulent transactions, platform abuse, and security incidents.</li>
           <li>To comply with applicable tax, financial, and statutory regulations.</li>
+          <li>To find and fix crashes and errors, and keep the apps fast and reliable.</li>
+          <li>With your consent, to understand how the apps are used so we can improve them (usage analytics).</li>
         </ul>
       </section>
 
@@ -82,7 +95,9 @@ export default function PrivacyPolicyPage() {
           <li><strong>Supabase:</strong> Cloud database, authentication, and encrypted storage.</li>
           <li><strong>Firebase (Google LLC):</strong> Cloud Messaging (push notifications) and Firebase App Check (bot and fraud mitigation).</li>
           <li><strong>Razorpay:</strong> PCI-DSS certified payment processing and payouts.</li>
-          <li><strong>Mapbox &amp; Google Maps:</strong> Geocoding, map tile rendering, and routing calculations.</li>
+          <li><strong>Google Maps:</strong> Geocoding, map tile rendering, and routing calculations.</li>
+          <li><strong>Sentry (Functional Software, Inc.):</strong> Crash and error reporting.</li>
+          <li><strong>PostHog, Inc.:</strong> Product usage analytics, only for people who consent.</li>
         </ul>
         <p className="text-slate-700 leading-relaxed mt-2">
           <strong>We never sell, rent, or trade your personal data to third parties for advertising or tracking purposes.</strong>

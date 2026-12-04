@@ -5177,6 +5177,482 @@
         ]
       }
     },
+    "/admin/analytics/operations": {
+      "get": {
+        "operationId": "AdminInsights_analyticsOperations",
+        "parameters": [
+          {
+            "name": "cityId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "days",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991,
+              "default": 14,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsAnalyticsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/analytics/partners": {
+      "get": {
+        "operationId": "AdminInsights_analyticsPartners",
+        "parameters": [
+          {
+            "name": "cityId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "days",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991,
+              "default": 14,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerAnalyticsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/analytics/customers": {
+      "get": {
+        "operationId": "AdminInsights_analyticsCustomers",
+        "parameters": [
+          {
+            "name": "cityId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "days",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991,
+              "default": 14,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAnalyticsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/data/tables": {
+      "get": {
+        "operationId": "AdminData_tables",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataTableListDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/data/tables/{table}/rows": {
+      "get": {
+        "operationId": "AdminData_rows",
+        "parameters": [
+          {
+            "name": "table",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "name": "dir",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "desc",
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 10000,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 0,
+              "maximum": 10000000,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "filters",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maxLength": 4000,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataRowsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/data/tables/{table}/export": {
+      "get": {
+        "operationId": "AdminData_export",
+        "parameters": [
+          {
+            "name": "table",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "name": "dir",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "desc",
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 10000,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 0,
+              "maximum": 10000000,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "filters",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maxLength": 4000,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataRowsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/product-analytics": {
+      "get": {
+        "operationId": "AdminData_productAnalytics",
+        "parameters": [
+          {
+            "name": "days",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991,
+              "default": 7,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "refresh",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "0",
+                "1",
+                "true",
+                "false"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductAnalyticsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/app-errors": {
+      "get": {
+        "operationId": "AdminData_appErrors",
+        "parameters": [
+          {
+            "name": "period",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "24h",
+              "type": "string",
+              "enum": [
+                "24h",
+                "7d",
+                "14d"
+              ]
+            }
+          },
+          {
+            "name": "query",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "name": "refresh",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "0",
+                "1",
+                "true",
+                "false"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppErrorsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/maps/autocomplete": {
       "get": {
         "operationId": "Maps_autocomplete",
@@ -5299,6 +5775,66 @@
         },
         "tags": [
           "Maps"
+        ]
+      }
+    },
+    "/consent": {
+      "get": {
+        "operationId": "Consent_state",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsentStateDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "consent"
+        ]
+      },
+      "post": {
+        "operationId": "Consent_record",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordConsentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsentStateDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "consent"
         ]
       }
     }
@@ -11419,9 +11955,6 @@
           "adminRole": {
             "$ref": "#/components/schemas/AdminRoleKey_Output"
           },
-          "mfaEnabled": {
-            "type": "boolean"
-          },
           "lastSignInAt": {
             "type": "string",
             "nullable": true
@@ -11436,7 +11969,6 @@
           "email",
           "phone",
           "adminRole",
-          "mfaEnabled",
           "lastSignInAt",
           "createdAt"
         ],
@@ -12620,6 +13152,37 @@
         ],
         "additionalProperties": false
       },
+      "Insight": {
+        "type": "object",
+        "properties": {
+          "tone": {
+            "type": "string",
+            "enum": [
+              "good",
+              "warning",
+              "bad",
+              "info"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "href": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "tone",
+          "title",
+          "detail",
+          "href"
+        ],
+        "additionalProperties": false
+      },
       "AnalyticsDto": {
         "type": "object",
         "properties": {
@@ -12715,6 +13278,11 @@
                 "minimum": -9007199254740991,
                 "maximum": 9007199254740991
               },
+              "delivered": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
               "gmvPaise": {
                 "type": "integer",
                 "minimum": -9007199254740991,
@@ -12727,15 +13295,187 @@
               },
               "cancellationRate": {
                 "type": "number"
+              },
+              "platformRevenuePaise": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "discountPaise": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "avgDeliveryMinutes": {
+                "type": "number",
+                "nullable": true
+              },
+              "activeCustomers": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "newCustomers": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "repeatCustomerRate": {
+                "type": "number"
               }
             },
             "required": [
               "orders",
+              "delivered",
               "gmvPaise",
               "aovPaise",
-              "cancellationRate"
+              "cancellationRate",
+              "platformRevenuePaise",
+              "discountPaise",
+              "avgDeliveryMinutes",
+              "activeCustomers",
+              "newCustomers",
+              "repeatCustomerRate"
             ],
             "additionalProperties": false
+          },
+          "previousDaily": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "orders": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "gmvPaise": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "orders",
+                "gmvPaise"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "weekHour": {
+            "type": "array",
+            "minItems": 7,
+            "maxItems": 7,
+            "items": {
+              "minItems": 24,
+              "maxItems": 24,
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            }
+          },
+          "paymentMix": {
+            "type": "object",
+            "properties": {
+              "online": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "cod": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "paymentFailed": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "online",
+              "cod",
+              "paymentFailed"
+            ],
+            "additionalProperties": false
+          },
+          "revenue": {
+            "type": "object",
+            "properties": {
+              "itemTotalPaise": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "deliveryFeePaise": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "platformFeePaise": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "packagingFeePaise": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "taxPaise": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "tipPaise": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "discountPaise": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "restaurantEarningsPaise": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "riderEarningsPaise": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "platformEarningsPaise": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "itemTotalPaise",
+              "deliveryFeePaise",
+              "platformFeePaise",
+              "packagingFeePaise",
+              "taxPaise",
+              "tipPaise",
+              "discountPaise",
+              "restaurantEarningsPaise",
+              "riderEarningsPaise",
+              "platformEarningsPaise"
+            ],
+            "additionalProperties": false
+          },
+          "insights": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Insight"
+            }
           },
           "daily": {
             "type": "array",
@@ -12872,6 +13612,11 @@
           "days",
           "totals",
           "previous",
+          "previousDaily",
+          "weekHour",
+          "paymentMix",
+          "revenue",
+          "insights",
           "daily",
           "hourly",
           "topRestaurants",
@@ -12879,6 +13624,1421 @@
           "cancellationReasons"
         ],
         "additionalProperties": false
+      },
+      "OpsAnalyticsDto": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "funnel": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "stage": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "orders": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "stage",
+                "label",
+                "orders"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "stages": {
+            "type": "object",
+            "properties": {
+              "accept": {
+                "type": "object",
+                "properties": {
+                  "p50": {
+                    "description": "Minutes, one decimal; null when no data",
+                    "type": "number",
+                    "nullable": true
+                  },
+                  "p90": {
+                    "description": "Minutes, one decimal; null when no data",
+                    "type": "number",
+                    "nullable": true
+                  }
+                },
+                "required": [
+                  "p50",
+                  "p90"
+                ],
+                "additionalProperties": false
+              },
+              "prep": {
+                "type": "object",
+                "properties": {
+                  "p50": {
+                    "description": "Minutes, one decimal; null when no data",
+                    "type": "number",
+                    "nullable": true
+                  },
+                  "p90": {
+                    "description": "Minutes, one decimal; null when no data",
+                    "type": "number",
+                    "nullable": true
+                  }
+                },
+                "required": [
+                  "p50",
+                  "p90"
+                ],
+                "additionalProperties": false
+              },
+              "pickupWait": {
+                "type": "object",
+                "properties": {
+                  "p50": {
+                    "description": "Minutes, one decimal; null when no data",
+                    "type": "number",
+                    "nullable": true
+                  },
+                  "p90": {
+                    "description": "Minutes, one decimal; null when no data",
+                    "type": "number",
+                    "nullable": true
+                  }
+                },
+                "required": [
+                  "p50",
+                  "p90"
+                ],
+                "additionalProperties": false
+              },
+              "ride": {
+                "type": "object",
+                "properties": {
+                  "p50": {
+                    "description": "Minutes, one decimal; null when no data",
+                    "type": "number",
+                    "nullable": true
+                  },
+                  "p90": {
+                    "description": "Minutes, one decimal; null when no data",
+                    "type": "number",
+                    "nullable": true
+                  }
+                },
+                "required": [
+                  "p50",
+                  "p90"
+                ],
+                "additionalProperties": false
+              },
+              "total": {
+                "type": "object",
+                "properties": {
+                  "p50": {
+                    "description": "Minutes, one decimal; null when no data",
+                    "type": "number",
+                    "nullable": true
+                  },
+                  "p90": {
+                    "description": "Minutes, one decimal; null when no data",
+                    "type": "number",
+                    "nullable": true
+                  }
+                },
+                "required": [
+                  "p50",
+                  "p90"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "accept",
+              "prep",
+              "pickupWait",
+              "ride",
+              "total"
+            ],
+            "additionalProperties": false
+          },
+          "sla": {
+            "type": "object",
+            "properties": {
+              "deliveredWithEta": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "onTimeRate": {
+                "type": "number",
+                "description": "0..1"
+              },
+              "lateP90Minutes": {
+                "description": "Minutes, one decimal; null when no data",
+                "type": "number",
+                "nullable": true
+              },
+              "prepOverrunRate": {
+                "type": "number",
+                "description": "Share of orders whose prep exceeded the promised prep time"
+              }
+            },
+            "required": [
+              "deliveredWithEta",
+              "onTimeRate",
+              "lateP90Minutes",
+              "prepOverrunRate"
+            ],
+            "additionalProperties": false
+          },
+          "dispatch": {
+            "type": "object",
+            "properties": {
+              "offers": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "accepted": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "rejected": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "expired": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "acceptanceRate": {
+                "type": "number",
+                "description": "0..1"
+              },
+              "offersPerAssignedOrder": {
+                "type": "number",
+                "nullable": true
+              },
+              "timeToAssignP50Minutes": {
+                "description": "Minutes, one decimal; null when no data",
+                "type": "number",
+                "nullable": true
+              },
+              "failedOrders": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "offers",
+              "accepted",
+              "rejected",
+              "expired",
+              "acceptanceRate",
+              "offersPerAssignedOrder",
+              "timeToAssignP50Minutes",
+              "failedOrders"
+            ],
+            "additionalProperties": false
+          },
+          "daily": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string"
+                },
+                "deliveredP50Minutes": {
+                  "description": "Minutes, one decimal; null when no data",
+                  "type": "number",
+                  "nullable": true
+                },
+                "onTimeRate": {
+                  "nullable": true,
+                  "type": "number",
+                  "description": "0..1"
+                },
+                "cancellationRate": {
+                  "nullable": true,
+                  "type": "number",
+                  "description": "0..1"
+                }
+              },
+              "required": [
+                "date",
+                "deliveredP50Minutes",
+                "onTimeRate",
+                "cancellationRate"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "cancelledBy": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "actor": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "actor",
+                "count"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "cancelledAtStage": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "stage": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "stage",
+                "count"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "zones": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "orders": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "gmvPaise": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "aovPaise": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "cancellationRate": {
+                  "type": "number",
+                  "description": "0..1"
+                },
+                "deliveredP50Minutes": {
+                  "description": "Minutes, one decimal; null when no data",
+                  "type": "number",
+                  "nullable": true
+                },
+                "onTimeRate": {
+                  "nullable": true,
+                  "type": "number",
+                  "description": "0..1"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "orders",
+                "gmvPaise",
+                "aovPaise",
+                "cancellationRate",
+                "deliveredP50Minutes",
+                "onTimeRate"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "distance": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "bucket": {
+                  "type": "string"
+                },
+                "orders": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "deliveredP50Minutes": {
+                  "description": "Minutes, one decimal; null when no data",
+                  "type": "number",
+                  "nullable": true
+                },
+                "onTimeRate": {
+                  "nullable": true,
+                  "type": "number",
+                  "description": "0..1"
+                }
+              },
+              "required": [
+                "bucket",
+                "orders",
+                "deliveredP50Minutes",
+                "onTimeRate"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "insights": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Insight"
+            }
+          }
+        },
+        "required": [
+          "days",
+          "funnel",
+          "stages",
+          "sla",
+          "dispatch",
+          "daily",
+          "cancelledBy",
+          "cancelledAtStage",
+          "zones",
+          "distance",
+          "insights"
+        ],
+        "additionalProperties": false
+      },
+      "PartnerAnalyticsDto": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "supply": {
+            "type": "object",
+            "properties": {
+              "restaurantsLive": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "restaurantsWithOrders": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "ridersApproved": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "ridersActive": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "deliveriesPerActiveRiderPerDay": {
+                "type": "number",
+                "nullable": true
+              }
+            },
+            "required": [
+              "restaurantsLive",
+              "restaurantsWithOrders",
+              "ridersApproved",
+              "ridersActive",
+              "deliveriesPerActiveRiderPerDay"
+            ],
+            "additionalProperties": false
+          },
+          "restaurants": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "cityName": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "orders": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "delivered": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "gmvPaise": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "platformRevenuePaise": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "acceptanceRate": {
+                  "type": "number",
+                  "description": "0..1"
+                },
+                "rejected": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "cancellationRate": {
+                  "type": "number",
+                  "description": "0..1"
+                },
+                "acceptP50Seconds": {
+                  "type": "number",
+                  "nullable": true
+                },
+                "prepP50Minutes": {
+                  "description": "Minutes, one decimal; null when no data",
+                  "type": "number",
+                  "nullable": true
+                },
+                "prepOverrunRate": {
+                  "type": "number",
+                  "description": "0..1"
+                },
+                "rating": {
+                  "type": "number",
+                  "nullable": true
+                },
+                "ratings": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "flags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "cityName",
+                "orders",
+                "delivered",
+                "gmvPaise",
+                "platformRevenuePaise",
+                "acceptanceRate",
+                "rejected",
+                "cancellationRate",
+                "acceptP50Seconds",
+                "prepP50Minutes",
+                "prepOverrunRate",
+                "rating",
+                "ratings",
+                "flags"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "riders": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "vehicleType": {
+                  "type": "string"
+                },
+                "deliveries": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "earningsPaise": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "offers": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "offerAcceptanceRate": {
+                  "nullable": true,
+                  "type": "number",
+                  "description": "0..1"
+                },
+                "rideP50Minutes": {
+                  "description": "Minutes, one decimal; null when no data",
+                  "type": "number",
+                  "nullable": true
+                },
+                "onTimeRate": {
+                  "nullable": true,
+                  "type": "number",
+                  "description": "0..1"
+                },
+                "rating": {
+                  "type": "number",
+                  "nullable": true
+                },
+                "ratings": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "flags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "vehicleType",
+                "deliveries",
+                "earningsPaise",
+                "offers",
+                "offerAcceptanceRate",
+                "rideP50Minutes",
+                "onTimeRate",
+                "rating",
+                "ratings",
+                "flags"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "ratingDistribution": {
+            "type": "object",
+            "properties": {
+              "restaurant": {
+                "minItems": 5,
+                "maxItems": 5,
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "rider": {
+                "minItems": 5,
+                "maxItems": 5,
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              }
+            },
+            "required": [
+              "restaurant",
+              "rider"
+            ],
+            "additionalProperties": false
+          },
+          "insights": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Insight"
+            }
+          }
+        },
+        "required": [
+          "days",
+          "supply",
+          "restaurants",
+          "riders",
+          "ratingDistribution",
+          "insights"
+        ],
+        "additionalProperties": false
+      },
+      "CustomerAnalyticsDto": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "cohorts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "week": {
+                  "type": "string"
+                },
+                "customers": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "retention": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "description": "0..1"
+                  }
+                }
+              },
+              "required": [
+                "week",
+                "customers",
+                "retention"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "daily": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string"
+                },
+                "newCustomers": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "returningCustomers": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "signups": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "date",
+                "newCustomers",
+                "returningCustomers",
+                "signups"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "frequency": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "bucket": {
+                  "type": "string"
+                },
+                "customers": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "bucket",
+                "customers"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "lifetime": {
+            "type": "object",
+            "properties": {
+              "customers": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "repeatRate": {
+                "type": "number",
+                "description": "Customers with 2+ delivered orders, all time"
+              },
+              "ordersPerCustomer": {
+                "type": "number",
+                "nullable": true
+              },
+              "gmvPerCustomerPaise": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "daysToSecondOrderP50": {
+                "type": "number",
+                "nullable": true
+              }
+            },
+            "required": [
+              "customers",
+              "repeatRate",
+              "ordersPerCustomer",
+              "gmvPerCustomerPaise",
+              "daysToSecondOrderP50"
+            ],
+            "additionalProperties": false
+          },
+          "signups": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "ordered": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "conversionRate": {
+                "type": "number",
+                "description": "0..1"
+              }
+            },
+            "required": [
+              "total",
+              "ordered",
+              "conversionRate"
+            ],
+            "additionalProperties": false
+          },
+          "coupons": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": "string"
+                },
+                "redemptions": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "discountPaise": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "gmvPaise": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "newCustomerShare": {
+                  "type": "number",
+                  "description": "0..1"
+                }
+              },
+              "required": [
+                "id",
+                "code",
+                "redemptions",
+                "discountPaise",
+                "gmvPaise",
+                "newCustomerShare"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "insights": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Insight"
+            }
+          }
+        },
+        "required": [
+          "days",
+          "cohorts",
+          "daily",
+          "frequency",
+          "lifetime",
+          "signups",
+          "coupons",
+          "insights"
+        ],
+        "additionalProperties": false
+      },
+      "DataTableInfo": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "group": {
+            "type": "string"
+          },
+          "rowEstimate": {
+            "type": "number"
+          },
+          "primaryKey": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DataColumn"
+            }
+          }
+        },
+        "required": [
+          "key",
+          "group",
+          "rowEstimate",
+          "primaryKey",
+          "columns"
+        ],
+        "additionalProperties": false
+      },
+      "DataColumn": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "nullable": {
+            "type": "boolean"
+          },
+          "redacted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "nullable",
+          "redacted"
+        ],
+        "additionalProperties": false
+      },
+      "DataTableListDto": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/DataTableInfo"
+        }
+      },
+      "DataRowsDto": {
+        "type": "object",
+        "properties": {
+          "table": {
+            "type": "string"
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DataColumn"
+            }
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "total": {
+            "type": "number"
+          },
+          "totalIsEstimate": {
+            "type": "boolean"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "offset": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "table",
+          "columns",
+          "rows",
+          "total",
+          "totalIsEstimate",
+          "limit",
+          "offset"
+        ],
+        "additionalProperties": false
+      },
+      "ProductAnalyticsDto": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "configured": {
+            "type": "boolean"
+          },
+          "posthogUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "totals": {
+            "type": "object",
+            "properties": {
+              "events": {
+                "type": "number"
+              },
+              "users": {
+                "type": "number"
+              },
+              "sessions": {
+                "type": "number"
+              },
+              "activeNow": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "events",
+              "users",
+              "sessions",
+              "activeNow"
+            ],
+            "additionalProperties": false
+          },
+          "dailyActive": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string"
+                },
+                "app": {
+                  "type": "string"
+                },
+                "users": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "date",
+                "app",
+                "users"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "topEvents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "event": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "number"
+                },
+                "users": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "event",
+                "count",
+                "users"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "topScreens": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "screen": {
+                  "type": "string"
+                },
+                "app": {
+                  "type": "string"
+                },
+                "views": {
+                  "type": "number"
+                },
+                "users": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "screen",
+                "app",
+                "views",
+                "users"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "funnel": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "step": {
+                  "type": "string"
+                },
+                "users": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "step",
+                "users"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "platforms": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "app": {
+                  "type": "string"
+                },
+                "os": {
+                  "type": "string"
+                },
+                "appVersion": {
+                  "type": "string"
+                },
+                "users": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "app",
+                "os",
+                "appVersion",
+                "users"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "consent": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "app": {
+                  "type": "string"
+                },
+                "granted": {
+                  "type": "number"
+                },
+                "declined": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "app",
+                "granted",
+                "declined"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "days",
+          "configured",
+          "posthogUrl",
+          "errors",
+          "totals",
+          "dailyActive",
+          "topEvents",
+          "topScreens",
+          "funnel",
+          "platforms",
+          "consent"
+        ],
+        "additionalProperties": false
+      },
+      "AppErrorIssue": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "shortId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "culprit": {
+            "type": "string",
+            "nullable": true
+          },
+          "level": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          },
+          "count": {
+            "type": "number"
+          },
+          "users": {
+            "type": "number"
+          },
+          "firstSeen": {
+            "type": "string",
+            "nullable": true
+          },
+          "lastSeen": {
+            "type": "string",
+            "nullable": true
+          },
+          "permalink": {
+            "type": "string",
+            "nullable": true
+          },
+          "trend": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "shortId",
+          "title",
+          "culprit",
+          "level",
+          "project",
+          "count",
+          "users",
+          "firstSeen",
+          "lastSeen",
+          "permalink",
+          "trend"
+        ],
+        "additionalProperties": false
+      },
+      "AppErrorsDto": {
+        "type": "object",
+        "properties": {
+          "configured": {
+            "type": "boolean"
+          },
+          "period": {
+            "type": "string"
+          },
+          "sentryUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "slug": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "platform": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "openIssues": {
+                  "type": "number"
+                },
+                "crashFreeSessions": {
+                  "type": "number",
+                  "nullable": true
+                },
+                "sessions": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "slug",
+                "name",
+                "platform",
+                "openIssues",
+                "crashFreeSessions",
+                "sessions"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppErrorIssue"
+            }
+          }
+        },
+        "required": [
+          "configured",
+          "period",
+          "sentryUrl",
+          "errors",
+          "projects",
+          "issues"
+        ],
+        "additionalProperties": false
+      },
+      "ConsentStateDto": {
+        "type": "object",
+        "properties": {
+          "policyVersion": {
+            "type": "string"
+          },
+          "analytics": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "answeredVersion": {
+            "type": "string",
+            "nullable": true
+          },
+          "updatedAt": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "policyVersion",
+          "analytics",
+          "answeredVersion",
+          "updatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "RecordConsentDto": {
+        "type": "object",
+        "properties": {
+          "app": {
+            "type": "string",
+            "enum": [
+              "customer",
+              "restaurant",
+              "rider",
+              "admin"
+            ]
+          },
+          "analytics": {
+            "type": "boolean"
+          },
+          "policyVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "anonymousId": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "source": {
+            "default": "prompt",
+            "type": "string",
+            "enum": [
+              "prompt",
+              "settings",
+              "banner",
+              "sign_in"
+            ]
+          },
+          "platform": {
+            "type": "string",
+            "maxLength": 20
+          },
+          "appVersion": {
+            "type": "string",
+            "maxLength": 40
+          }
+        },
+        "required": [
+          "app",
+          "analytics",
+          "policyVersion"
+        ]
       }
     }
   }

@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger, OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
+import * as Sentry from '@sentry/node';
 import { JOB_SCHEDULER, type JobName, type JobScheduler } from '../../infra/jobs/jobs';
 import { RealtimePublisher, type RealtimeMessage } from '../../infra/realtime/realtime-publisher';
 import type { ClientApp } from '../../infra/database/db.types';
@@ -144,15 +145,17 @@ export class OutboxProcessor implements OnModuleInit, OnApplicationShutdown {
         }
       }
       if (errors.length) {
-        throw errors.length === 1
-          ? errors[0]
-          : new Error(errors.map((e) => e.message).join('; '));
+        throw errors.length === 1 ? errors[0] : new Error(errors.map((e) => e.message).join('; '));
       }
       await this.outbox.markProcessed(row.id);
     } catch (err) {
       const message = (err as Error).message;
       if (row.attempts >= MAX_ATTEMPTS) {
         this.logger.error(`outbox #${row.id} (${row.topic}) dead-lettered: ${message}`);
+        Sentry.captureException(err, {
+          tags: { outbox_topic: row.topic },
+          extra: { outboxId: row.id, attempts: row.attempts },
+        });
         await this.outbox.markDeadLetter(row.id, message);
         return;
       }

@@ -10,6 +10,7 @@ import { useAppConfig } from '@/core/app-config/use-app-config';
 import { signOut } from '@/core/auth/auth-actions';
 import { env } from '@/core/config/env';
 import { usePreferences } from '@/core/preferences/preferences-store';
+import { PrivacySettingsRow, track } from '@/core/telemetry';
 import { APPEARANCE_LABEL, AppearanceSheet, Button, Icon, Input, Logo, radius, Row, Screen, SettingsGroup, SettingsRow, spacing, Text, Toggle, useColorMode, useTheme, VegMark, type IconName } from '@/ui';
 
 export function AccountScreen() {
@@ -96,9 +97,13 @@ export function AccountScreen() {
       </Row>
 
       <SettingsGroup title="Your preferences">
-        <SettingsRow leading={<VegMark veg />} title="Veg Mode" subtitle="Hide non-veg dishes across the app" right={<Toggle value={vegMode} onValueChange={setVegMode} tone="veg" accessibilityLabel="Veg mode" />} />
+        <SettingsRow leading={<VegMark veg />} title="Veg Mode" subtitle="Hide non-veg dishes across the app" right={<Toggle value={vegMode} onValueChange={(v) => { setVegMode(v); track('veg_mode_toggled', { enabled: v }); }} tone="veg" accessibilityLabel="Veg mode" />} />
         <SettingsRow icon="color-palette-outline" title="Appearance" value={APPEARANCE_LABEL[appearance]} onPress={() => setAppearanceOpen(true)} />
         <SettingsRow icon="apps-outline" title="App icon" value={iconName} onPress={() => router.push('/settings/icon')} />
+      </SettingsGroup>
+
+      <SettingsGroup title="Privacy & data">
+        <PrivacySettingsRow />
       </SettingsGroup>
 
       <SettingsGroup title="Help & legal">

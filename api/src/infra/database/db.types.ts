@@ -75,9 +75,26 @@ export interface ProfilesTable {
   roles: ColumnType<string[], string[] | undefined, string[]>;
   admin_role: AdminRole | null;
   is_blocked: Generated<boolean>;
+  analytics_consent: Generated<boolean | null>;
+  consent_policy_version: Generated<string | null>;
+  consent_updated_at: NullableTimestamp;
   deleted_at: NullableTimestamp;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
+}
+
+export interface ConsentRecordsTable {
+  id: Generated<number>;
+  user_id: string | null;
+  anonymous_id: string | null;
+  app: ClientApp;
+  analytics: boolean;
+  policy_version: string;
+  source: Generated<'prompt' | 'settings' | 'banner' | 'sign_in'>;
+  platform: string | null;
+  app_version: string | null;
+  ip_hash: string | null;
+  created_at: Generated<Date>;
 }
 
 export interface DeviceTokensTable {
@@ -617,6 +634,7 @@ export interface Database {
   app_config: AppConfigTable;
   call_logs: CallLogsTable;
   otp_send_log: OtpSendLogTable;
+  consent_records: ConsentRecordsTable;
 }
 
 export type Order = Selectable<OrdersTable>;

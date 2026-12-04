@@ -12,9 +12,9 @@
 | Razorpay key id / secret / webhook secret | `api/.env`; webhook URL: `POST {API}/webhooks/razorpay` |
 | `APP_SECRET` (delivery OTP derivation) | `api/.env` — rotating it changes OTPs of in-flight orders |
 | `DEPLOY_SECRET` (release publishing) | `api/.env`; must differ from `APP_SECRET`. `write-config.sh` generates one on the VPS if absent |
-| `REQUIRE_ADMIN_MFA` | defaults to **true** in strict production; every admin API call needs an AAL2 (TOTP) session. The login screen offers TOTP enrollment |
+| Sentry DSNs + org token, PostHog project key + personal key | GitHub vars/secrets → `api.env`, admin build, APKs. All optional; see [telemetry.md](telemetry.md) |
 
-`NODE_ENV=production` (without `ALLOW_DEV_FALLBACKS`) refuses to boot with any in-memory/mock fallback, a mock payment provider, direct dialling, log SMS, or an admin session without MFA. `ALLOW_DEV_FALLBACKS` is parsed strictly: the string `"false"` is false, not true.
+`NODE_ENV=production` (without `ALLOW_DEV_FALLBACKS`) refuses to boot with any in-memory/mock fallback, a mock payment provider, direct dialling or log SMS. `ALLOW_DEV_FALLBACKS` is parsed strictly: the string `"false"` is false, not true.
 
 ## SMS: TRAI DLT registration (India, before launch)
 Indian operators silently drop SMS that are not DLT-registered. One-time, takes ~1–2 weeks:
@@ -83,7 +83,7 @@ skipped the ticket call. Local demo phones still use `[auth.sms.test_otp]` in
 ## Supabase project setup (production)
 1. `supabase link --project-ref …` then `supabase db push` (migrations).
 2. Auth → Hooks → enable **Custom access token** → `public.custom_access_token_hook`.
-3. Auth → Providers → Phone: configure MSG91/Twilio. Email: enable for admins; enforce MFA (TOTP).
+3. Auth → Providers → Phone: configure MSG91/Twilio. Email: enable for admins (console sign-in is email + password).
 4. Realtime → enable private channels ("Allow public access" off).
 5. First admin: sign in once with email, then in SQL:
    `update profiles set roles = '{admin}', admin_role = 'super_admin' where email = '…';`

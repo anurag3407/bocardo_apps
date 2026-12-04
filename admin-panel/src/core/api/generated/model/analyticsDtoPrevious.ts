@@ -16,6 +16,11 @@ export type AnalyticsDtoPrevious = {
      * @minimum -9007199254740991
      * @maximum 9007199254740991
      */
+  delivered: number;
+  /**
+     * @minimum -9007199254740991
+     * @maximum 9007199254740991
+     */
   gmvPaise: number;
   /**
      * @minimum -9007199254740991
@@ -23,4 +28,27 @@ export type AnalyticsDtoPrevious = {
      */
   aovPaise: number;
   cancellationRate: number;
+  /**
+     * @minimum -9007199254740991
+     * @maximum 9007199254740991
+     */
+  platformRevenuePaise: number;
+  /**
+     * @minimum -9007199254740991
+     * @maximum 9007199254740991
+     */
+  discountPaise: number;
+  /** @nullable */
+  avgDeliveryMinutes: number | null;
+  /**
+     * @minimum -9007199254740991
+     * @maximum 9007199254740991
+     */
+  activeCustomers: number;
+  /**
+     * @minimum -9007199254740991
+     * @maximum 9007199254740991
+     */
+  newCustomers: number;
+  repeatCustomerRate: number;
 };

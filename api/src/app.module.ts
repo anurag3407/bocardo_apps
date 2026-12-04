@@ -20,6 +20,7 @@ import { OtpModule } from './modules/otp/otp.module';
 import { PartnerModule } from './modules/partner/partner.module';
 import { PaymentsModule } from './modules/payments/payments.module';
 import { PromotionsModule } from './modules/promotions/promotions.module';
+import { TelemetryModule } from './modules/telemetry/telemetry.module';
 import { RidersModule } from './modules/riders/riders.module';
 import { UsersModule } from './modules/users/users.module';
 import { ZonesModule } from './modules/zones/zones.module';
@@ -52,6 +53,7 @@ import { PlatformModule } from './platform/platform.module';
     CallsModule,
     AdminModule,
     MapsModule,
+    TelemetryModule,
   ],
   providers: [
     TokenVerifier,

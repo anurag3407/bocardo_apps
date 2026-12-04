@@ -1,5 +1,5 @@
-import { AnalyticsView } from '@/features/analytics/analytics-view';
+import { GrowthView } from '@/features/analytics/growth-view';
 
 export default function Page() {
-  return <AnalyticsView />;
+  return <GrowthView />;
 }

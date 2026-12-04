@@ -27,6 +27,7 @@ const ALL: AdminRole[] = ['ops', 'onboarding', 'support', 'finance', 'viewer'];
 export const FALLBACK_PERMISSIONS = {
   'dashboard.view': ALL,
   'analytics.view': ['ops', 'finance', 'viewer'],
+  'errors.view': ['ops', 'viewer'],
   'approvals.view': ['ops', 'onboarding', 'support', 'finance'],
   'live.view': ['ops', 'support'],
   'orders.view': ['ops', 'support', 'finance', 'viewer'],
@@ -51,6 +52,8 @@ export const FALLBACK_PERMISSIONS = {
   'payouts.view': ['finance'],
   'payouts.manage': ['finance'],
   'audit.view': ['finance'],
+  'data.view': [],
+  'data.export': [],
   'config.manage': [],
   'admins.manage': [],
 } as const satisfies Record<string, readonly AdminRole[]>;

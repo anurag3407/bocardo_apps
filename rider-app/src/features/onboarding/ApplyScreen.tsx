@@ -24,6 +24,7 @@ import {
   useTheme,
 } from '@/ui';
 import { DocumentPickerField } from './DocumentPickerField';
+import { track } from '@/core/telemetry';
 
 const VEHICLES: { key: RiderApplyDtoVehicleType; label: string; emoji: string }[] = [
   { key: 'motorcycle', label: 'Bike', emoji: '🏍️' },
@@ -282,6 +283,7 @@ export function ApplyScreen({ initialProfile, onComplete, onCancel }: ApplyScree
 
       if (initialProfile) {
         await ridersResubmit(payload);
+        track('rider_application_resubmitted');
         Alert.alert('Application Updated', 'Your updated application has been submitted for verification.');
         onComplete?.();
       } else {
@@ -295,6 +297,7 @@ export function ApplyScreen({ initialProfile, onComplete, onCancel }: ApplyScree
           bankAccountNumber: payload.bankAccountNumber,
         });
         await refreshClaims();
+        track('rider_application_submitted');
         Alert.alert('Application Submitted', 'Your rider onboarding application has been submitted successfully!');
         onComplete?.();
       }

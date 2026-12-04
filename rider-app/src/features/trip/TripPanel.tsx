@@ -27,6 +27,7 @@ import {
 import { DeliveryMap } from '@/core/maps/delivery-map';
 import { formatPaise } from '@/lib/format';
 import { Badge, Button, Card, Icon, IconBadge, IconButton, Input, radius, Row, spacing, Text, useTheme } from '@/ui';
+import { track } from '@/core/telemetry';
 
 const idem = () => ({ headers: { 'Idempotency-Key': Crypto.randomUUID() } });
 
@@ -42,10 +43,11 @@ export function TripPanel({ order: o }: { order: RiderOrder }) {
   const toRestaurant = o.dispatchStatus === 'ASSIGNED' || o.dispatchStatus === 'AT_RESTAURANT';
   const target = toRestaurant ? o.restaurant : o.dropAddress;
 
-  const run = async (fn: () => Promise<unknown>) => {
+  const run = async (fn: () => Promise<unknown>, event?: string) => {
     setBusy(true);
     try {
       await fn();
+      if (event) track(event, { order_id: o.id, payment_method: o.paymentMethod });
       await qc.invalidateQueries({ queryKey: getRidersActiveQueryKey() });
     } catch (e) {
       Alert.alert('Not done', errorMessage(e));
@@ -55,10 +57,10 @@ export function TripPanel({ order: o }: { order: RiderOrder }) {
   };
 
   const confirmPickup = () => {
-    if (o.status === 'READY') return run(() => ridersPickedUp(o.id, idem()));
+    if (o.status === 'READY') return run(() => ridersPickedUp(o.id, idem()), 'rider_picked_up');
     Alert.alert('Food not marked ready', 'Only confirm once the restaurant has handed you the sealed package.', [
       { text: 'Wait', style: 'cancel' },
-      { text: 'I have the package', onPress: () => run(() => ridersPickedUp(o.id, idem())) },
+      { text: 'I have the package', onPress: () => run(() => ridersPickedUp(o.id, idem()), 'rider_picked_up') },
     ]);
   };
 
@@ -114,7 +116,7 @@ export function TripPanel({ order: o }: { order: RiderOrder }) {
     if (photoMissing) return Alert.alert('Photo needed', 'Take a photo of the door first as proof that you reached the address.');
     Alert.alert('Customer unreachable?', 'Call the customer first. You can mark undeliverable after waiting 10 minutes.', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Mark undeliverable', style: 'destructive', onPress: () => run(() => ridersUndeliverable(o.id, { reason: 'Customer unreachable at doorstep', proof }, idem())) },
+      { text: 'Mark undeliverable', style: 'destructive', onPress: () => run(() => ridersUndeliverable(o.id, { reason: 'Customer unreachable at doorstep', proof }, idem()), 'rider_marked_undeliverable') },
     ]);
   };
 
@@ -128,6 +130,7 @@ export function TripPanel({ order: o }: { order: RiderOrder }) {
           try {
             const pos = await currentPosition();
             await ridersSos({ ...pos, orderId: o.id });
+            track('rider_sos_triggered', { order_id: o.id });
             Alert.alert('Help is on the way', 'Our safety team has been notified.');
           } catch (err) {
             // Never tell a rider help is coming when the alert failed.
@@ -195,7 +198,7 @@ export function TripPanel({ order: o }: { order: RiderOrder }) {
         <Button title="Navigate" icon="navigate" kind="secondary" onPress={() => Linking.openURL(navigationUrl(target.lat, target.lng)).catch(() => Linking.openURL(navigationFallbackUrl(target.lat, target.lng)))} />
       </Card>
 
-      {o.dispatchStatus === 'ASSIGNED' ? <Button title="Arrived at restaurant" icon="flag" size="lg" loading={busy} onPress={() => run(() => ridersArrivedRestaurant(o.id, idem()))} /> : null}
+      {o.dispatchStatus === 'ASSIGNED' ? <Button title="Arrived at restaurant" icon="flag" size="lg" loading={busy} onPress={() => run(() => ridersArrivedRestaurant(o.id, idem()), 'rider_arrived_restaurant')} /> : null}
 
       {o.dispatchStatus === 'AT_RESTAURANT' ? (
         <>
@@ -219,7 +222,7 @@ export function TripPanel({ order: o }: { order: RiderOrder }) {
         </>
       ) : null}
 
-      {o.dispatchStatus === 'PICKED' ? <Button title="Arrived at customer" icon="flag" size="lg" loading={busy} onPress={() => run(() => ridersArrivedDrop(o.id, idem()))} /> : null}
+      {o.dispatchStatus === 'PICKED' ? <Button title="Arrived at customer" icon="flag" size="lg" loading={busy} onPress={() => run(() => ridersArrivedDrop(o.id, idem()), 'rider_arrived_drop')} /> : null}
 
       {o.dispatchStatus === 'AT_DROP' ? (
         <Card style={{ gap: spacing.lg }}>
@@ -260,7 +263,7 @@ export function TripPanel({ order: o }: { order: RiderOrder }) {
             size="lg"
             disabled={otp.length !== 4 || photoMissing || uploading}
             loading={busy}
-            onPress={() => run(() => ridersDeliver(o.id, { otp, proof }, idem()).then(() => setOtp('')))}
+            onPress={() => run(() => ridersDeliver(o.id, { otp, proof }, idem()).then(() => setOtp('')), 'rider_delivered')}
           />
           <Button title="Customer unreachable" kind="ghost" icon="person-remove-outline" onPress={unreachable} />
         </Card>

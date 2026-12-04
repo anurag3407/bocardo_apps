@@ -7,10 +7,14 @@
  */
 import type { AnalyticsDtoCancellationReasonsItem } from './analyticsDtoCancellationReasonsItem';
 import type { AnalyticsDtoDailyItem } from './analyticsDtoDailyItem';
+import type { AnalyticsDtoPaymentMix } from './analyticsDtoPaymentMix';
 import type { AnalyticsDtoPrevious } from './analyticsDtoPrevious';
+import type { AnalyticsDtoPreviousDailyItem } from './analyticsDtoPreviousDailyItem';
+import type { AnalyticsDtoRevenue } from './analyticsDtoRevenue';
 import type { AnalyticsDtoTopDishesItem } from './analyticsDtoTopDishesItem';
 import type { AnalyticsDtoTopRestaurantsItem } from './analyticsDtoTopRestaurantsItem';
 import type { AnalyticsDtoTotals } from './analyticsDtoTotals';
+import type { Insight } from './insight';
 
 export interface AnalyticsDto {
   /**
@@ -20,6 +24,19 @@ export interface AnalyticsDto {
   days: number;
   totals: AnalyticsDtoTotals;
   previous: AnalyticsDtoPrevious;
+  previousDaily: AnalyticsDtoPreviousDailyItem[];
+  /**
+     * @minItems 7
+     * @maxItems 7
+     * @items.minItems 24
+     * @items.maxItems 24
+     * @items.items.minimum -9007199254740991
+     * @items.items.maximum 9007199254740991
+     */
+  weekHour: number[][];
+  paymentMix: AnalyticsDtoPaymentMix;
+  revenue: AnalyticsDtoRevenue;
+  insights: Insight[];
   daily: AnalyticsDtoDailyItem[];
   /**
      * @minItems 24

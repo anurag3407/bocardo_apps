@@ -28,6 +28,16 @@
   --danger-soft: #fdecee;
   --sidebar: #0b1b26;
   --sidebar-text: #c9d4dc;
+  /*
+   * Chart palette, validated for CVD + normal vision (dataviz validate_palette, all pairs):
+   * slot order is fixed — blue (brand), orange, aqua. Comparison/previous-period uses --viz-muted.
+   * Orange and aqua sit under 3:1 on white, so every multi-series chart ships a legend + values.
+   */
+  --viz-1: #0596d1;
+  --viz-2: #f47230;
+  --viz-3: #00b894;
+  --viz-muted: #b7c2ca;
+  --viz-grid: #edf1f4;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -46,6 +56,11 @@
     --warning-soft: #2e2210;
     --danger-soft: #341519;
     --sidebar: #070c10;
+    --viz-1: #0ea5e9;
+    --viz-2: #e76624;
+    --viz-3: #00a888;
+    --viz-muted: #4b5a66;
+    --viz-grid: #1d2831;
   }
 }
 
@@ -72,6 +87,11 @@
   --color-danger-soft: var(--danger-soft);
   --color-sidebar: var(--sidebar);
   --color-sidebar-text: var(--sidebar-text);
+  --color-viz-1: var(--viz-1);
+  --color-viz-2: var(--viz-2);
+  --color-viz-3: var(--viz-3);
+  --color-viz-muted: var(--viz-muted);
+  --color-viz-grid: var(--viz-grid);
   --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --shadow-card: 0 1px 2px rgb(11 27 38 / 0.04), 0 4px 16px rgb(11 27 38 / 0.05);
 }
@@ -90,4 +110,20 @@ body {
 :focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
+}
+
+/* Numbers that line up in columns (tables, axes); big standalone figures stay proportional. */
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+.live-dot {
+  animation: pulse-dot 1.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .live-dot { animation: none; }
 }

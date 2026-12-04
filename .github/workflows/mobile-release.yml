@@ -201,6 +201,18 @@ jobs:
           EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
           EXPO_PUBLIC_GOOGLE_MAPS_API_KEY: ${{ vars.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY }}
           EXPO_PUBLIC_WEB_URL: ${{ vars.EXPO_PUBLIC_WEB_URL || 'https://bocardo.in' }}
+          # Telemetry (optional): one Sentry project per app (vars SENTRY_DSN_CUSTOMER / _RESTAURANT / _RIDER),
+          # one PostHog project for all apps. Empty values build an APK with that integration off.
+          EXPO_PUBLIC_SENTRY_DSN: ${{ vars[format('SENTRY_DSN_{0}', matrix.key)] }}
+          EXPO_PUBLIC_POSTHOG_KEY: ${{ vars.POSTHOG_PROJECT_KEY }}
+          EXPO_PUBLIC_POSTHOG_HOST: ${{ vars.POSTHOG_HOST || 'https://us.i.posthog.com' }}
+          # source maps + native symbols upload when the SENTRY_AUTH_TOKEN secret exists; skipped otherwise
+          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+          SENTRY_PROJECT: bocardo-${{ matrix.key }}
+          SENTRY_RELEASE: bocardo-${{ matrix.key }}@${{ matrix.version }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_DISABLE_AUTO_UPLOAD: ${{ secrets.SENTRY_AUTH_TOKEN == '' && 'true' || 'false' }}
+          SENTRY_DISABLE_NATIVE_DEBUG_UPLOAD: ${{ secrets.SENTRY_AUTH_TOKEN == '' && 'true' || 'false' }}
           GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx3072m -XX:MaxMetaspaceSize=768m
           # read by the release signingConfig that app.config.ts injects into build.gradle
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}

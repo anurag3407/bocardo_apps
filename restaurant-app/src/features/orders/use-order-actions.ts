@@ -11,6 +11,7 @@ import {
   partnerReject,
 } from '@/core/api/generated/partner/partner';
 import type { RejectOrderDtoReason } from '@/core/api/generated/model';
+import { track } from '@/core/telemetry';
 
 type Action =
   | { kind: 'accept'; prepMinutes: number }
@@ -18,6 +19,14 @@ type Action =
   | { kind: 'ready' }
   | { kind: 'extend'; extraMinutes: number }
   | { kind: 'cancel'; reason: string };
+
+const ACTION_EVENT: Record<Action['kind'], string> = {
+  accept: 'partner_order_accepted',
+  reject: 'partner_order_rejected',
+  ready: 'partner_order_marked_ready',
+  extend: 'partner_prep_extended',
+  cancel: 'partner_order_cancelled',
+};
 
 /** Every order action, with an idempotency key so a double-tap never double-acts. */
 export function useOrderActions(restaurantId: string) {
@@ -38,7 +47,18 @@ export function useOrderActions(restaurantId: string) {
           return partnerCancel(restaurantId, orderId, { reason: action.reason }, opts);
       }
     },
-    onError: (e) => Alert.alert('Action failed', errorMessage(e)),
+    onSuccess: (_res, { orderId, action }) => {
+      const { kind, ...details } = action;
+      track(ACTION_EVENT[kind], {
+        restaurant_id: restaurantId,
+        order_id: orderId,
+        ...details,
+      });
+    },
+    onError: (e, { action }) => {
+      track('partner_order_action_failed', { restaurant_id: restaurantId, action: action.kind });
+      Alert.alert('Action failed', errorMessage(e));
+    },
     onSettled: () => qc.invalidateQueries({ queryKey: getPartnerListOrdersQueryKey(restaurantId) }),
   });
 }

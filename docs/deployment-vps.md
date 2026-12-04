@@ -381,7 +381,7 @@ Run them once from your own machine (`gh` and `gcloud` logged in as the owner).
 
 **Before real users: real SMS for OTPs.** While `ALLOW_DEV_FALLBACKS=true` and `SMS_PROVIDER=log`,
 every login code goes to `DEV_OTP_WEBHOOK_URL`, so whoever can read that webhook can sign in as
-anyone. The same flag also skips the strict production checks (admin MFA, OTP human check, mock
+anyone. The same flag also skips the strict production checks (OTP human check, mock
 payments). Configure MSG91 or Twilio, then remove `ALLOW_DEV_FALLBACKS`, `DEV_OTP_WEBHOOK_URL` and
 `OTP_HUMAN_CHECK=optional` from `API_ENV_FILE`, delete the `DEV_OTP_WEBHOOK_URL` secret, and redeploy.
 The API refuses to boot until every strict check passes, so a bad config never goes live.

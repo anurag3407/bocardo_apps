@@ -16,7 +16,6 @@ export interface AdminAccount {
   /** @nullable */
   phone: string | null;
   adminRole: AdminRoleKeyOutput;
-  mfaEnabled: boolean;
   /** @nullable */
   lastSignInAt: string | null;
   createdAt: string;

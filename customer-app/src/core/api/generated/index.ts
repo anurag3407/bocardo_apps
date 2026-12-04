@@ -1,6 +1,7 @@
 export * from './addresses/addresses';
 export * from './calls/calls';
 export * from './catalog/catalog';
+export * from './consent/consent';
 export * from './feedback/feedback';
 export * from './orders/orders';
 export * from './payments/payments';

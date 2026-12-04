@@ -1,5 +1,6 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
+import { InsightSchema } from './admin-analytics.dto';
 import { CouponSchema } from '../promotions/coupons.controller';
 import {
   CustomerOrderSchema,
@@ -379,7 +380,6 @@ export const AdminAccountSchema = z
     email: z.string().nullable(),
     phone: z.string().nullable(),
     adminRole: AdminRoleSchema,
-    mfaEnabled: z.boolean(),
     lastSignInAt: z.string().nullable(),
     createdAt: z.string(),
   })
@@ -468,13 +468,44 @@ export class AnalyticsDto extends createZodDto(
       repeatCustomerRate: z.number(),
       onlineShare: z.number(),
     }),
-    /** Same metrics for the period before, for deltas. */
+    /** Same metrics for the period before, cut at the same time of day, for deltas. */
     previous: z.object({
       orders: z.number().int(),
+      delivered: z.number().int(),
       gmvPaise: z.number().int(),
       aovPaise: z.number().int(),
       cancellationRate: z.number(),
+      platformRevenuePaise: z.number().int(),
+      discountPaise: z.number().int(),
+      avgDeliveryMinutes: z.number().nullable(),
+      activeCustomers: z.number().int(),
+      newCustomers: z.number().int(),
+      repeatCustomerRate: z.number(),
     }),
+    /** The previous period day by day, aligned index-for-index with `daily`. */
+    previousDaily: z.array(z.object({ orders: z.number().int(), gmvPaise: z.number().int() })),
+    /** Orders by IST weekday (0 = Monday) × hour. */
+    weekHour: z.array(z.array(z.number().int()).length(24)).length(7),
+    paymentMix: z.object({
+      online: z.number().int(),
+      cod: z.number().int(),
+      /** Online checkouts that never got paid (excluded from every other number). */
+      paymentFailed: z.number().int(),
+    }),
+    /** Where delivered GMV went: what the customer paid for, and who kept it. */
+    revenue: z.object({
+      itemTotalPaise: z.number().int(),
+      deliveryFeePaise: z.number().int(),
+      platformFeePaise: z.number().int(),
+      packagingFeePaise: z.number().int(),
+      taxPaise: z.number().int(),
+      tipPaise: z.number().int(),
+      discountPaise: z.number().int(),
+      restaurantEarningsPaise: z.number().int(),
+      riderEarningsPaise: z.number().int(),
+      platformEarningsPaise: z.number().int(),
+    }),
+    insights: z.array(InsightSchema),
     daily: z.array(
       z.object({
         date: z.string(),

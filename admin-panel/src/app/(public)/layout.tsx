@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
+import { ConsentPreferencesLink } from '@/components/consent/consent-banner';
 
 export default function PublicLayout({ children }: { children: ReactNode }) {
   return (
@@ -34,6 +35,7 @@ export default function PublicLayout({ children }: { children: ReactNode }) {
             <Link href="/privacy" className="hover:underline">Privacy</Link>
             <Link href="/terms" className="hover:underline">Terms</Link>
             <Link href="/delete-account" className="hover:underline">Data Deletion</Link>
+            <ConsentPreferencesLink className="hover:underline" />
           </div>
         </div>
       </footer>

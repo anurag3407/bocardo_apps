@@ -11,12 +11,14 @@
     "gen:api": "orval --config orval.config.ts"
   },
   "dependencies": {
+    "@sentry/nextjs": "^11.23.0",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.118.0",
     "@tanstack/react-query": "^5.104.5",
     "clsx": "^2.1.1",
     "lucide-react": "^1.61.0",
     "next": "16.4.6",
+    "posthog-js": "^1.457.5",
     "react": "19.3.0",
     "react-dom": "19.3.0"
   },

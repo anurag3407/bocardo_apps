@@ -11,6 +11,7 @@ import { env } from '@/core/config/env';
 import { usePreferences } from '@/core/preferences/preferences-store';
 import { APPEARANCE_LABEL, AppearanceSheet, Badge, Button, Card, Chip, EmptyState, ErrorState, Icon, IconBadge, Input, Logo, radius, RatingBadge, Row, Screen, SettingsGroup, SettingsRow, spacing, Text, useColorMode, useTheme } from '@/ui';
 import { useCurrentRestaurant } from './selected-restaurant';
+import { PrivacySettingsRow } from '@/core/telemetry';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -161,6 +162,10 @@ export function OutletScreen() {
 
       <SettingsGroup title="Preferences">
         <SettingsRow icon="color-palette-outline" title="Appearance" value={APPEARANCE_LABEL[appearance]} onPress={() => setAppearanceOpen(true)} />
+      </SettingsGroup>
+
+      <SettingsGroup title="Privacy & data">
+        <PrivacySettingsRow />
       </SettingsGroup>
 
       <SettingsGroup title="Help & legal">

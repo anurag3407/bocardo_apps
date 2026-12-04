@@ -18,6 +18,7 @@ import { CouponsSheet } from './CouponsSheet';
 import { PaymentMethodSheet } from './PaymentMethodSheet';
 import { useQuote } from './use-quote';
 import { verifyPaymentWithRetry } from './verify-payment';
+import { reportError, track } from '@/core/telemetry';
 
 const TIPS = [0, 2000, 3000, 5000];
 const PENDING_SESSION_MAX_AGE_MS = 10 * 60_000;
@@ -64,6 +65,20 @@ export function CheckoutScreen() {
   const method = chosenMethod === 'cod' && quote.data && !quote.data.codAvailable ? 'online' : chosenMethod;
   const idempotency = useRef<{ signature: string; key: string } | null>(null);
 
+  // once per visit to checkout with something in the cart
+  const startedTracked = useRef(false);
+  useEffect(() => {
+    if (startedTracked.current || !cart.lines.length) return;
+    startedTracked.current = true;
+    track('checkout_started', {
+      restaurant_id: cart.restaurantId,
+      restaurant_name: cart.restaurantName,
+      items: cart.lines.reduce((n, l) => n + l.quantity, 0),
+      cart_value: cart.lines.reduce((n, l) => n + l.unitPricePaise * l.quantity, 0) / 100,
+      has_coupon: !!cart.couponCode,
+    });
+  }, [cart.lines, cart.restaurantId, cart.restaurantName, cart.couponCode]);
+
   useEffect(() => {
     if (!confirmed) return;
     const timer = setTimeout(() => {
@@ -74,6 +89,14 @@ export function CheckoutScreen() {
 
   const finishOrder = (orderId: string, shortCode: string, note?: string) => {
     const restaurantName = cart.restaurantName;
+    track('checkout_completed', {
+      order_id: orderId,
+      restaurant_id: cart.restaurantId,
+      payment_method: method,
+      order_total: quote.data ? quote.data.pricing.totalPaise / 100 : null,
+      items: cart.lines.reduce((n, l) => n + l.quantity, 0),
+      coupon_code: cart.couponCode,
+    });
     cart.clear();
     void queryClient.invalidateQueries({ queryKey: ['/orders'] });
     void queryClient.invalidateQueries({ queryKey: getOrdersDetailQueryKey(orderId) });
@@ -147,6 +170,7 @@ export function CheckoutScreen() {
     const trimmedNote = customerNote.trim();
     setPaymentNotice(null);
     setPlacing(true);
+    track('checkout_payment_attempted', { payment_method: method, order_total: q.pricing.totalPaise / 100, restaurant_id: cart.restaurantId });
     try {
       const existing = cart.pendingOrder;
       const canResumePending =
@@ -209,6 +233,11 @@ export function CheckoutScreen() {
 
       await completeOnlinePayment(result.order.id, result.order.shortCode, result.payment);
     } catch (e) {
+      track('checkout_failed', {
+        payment_method: method,
+        reason: e instanceof CheckoutCancelled ? 'payment_cancelled' : isApiError(e) ? e.code : e instanceof Error ? 'gateway_error' : 'unknown',
+      });
+      if (e instanceof Error && !(e instanceof CheckoutCancelled) && !isApiError(e)) reportError(e, { where: 'razorpay_checkout', method });
       if (e instanceof CheckoutCancelled) {
         setPaymentNotice('Payment cancelled — your cart is still safe. Try again or switch payment method.');
       } else if (isApiError(e, 'ORDER_ALREADY_PAID')) {

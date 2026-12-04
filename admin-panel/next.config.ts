@@ -1,4 +1,9 @@
 import type { NextConfig } from "next";
+import { withSentryConfig } from "@sentry/nextjs/config";
+
+/** PostHog region: ingestion goes through our own /ingest path so blockers don't drop it. */
+const posthogHost = (process.env.NEXT_PUBLIC_POSTHOG_HOST ?? "https://us.i.posthog.com").replace(/\/+$/, "");
+const posthogAssets = posthogHost.replace(/^https:\/\/(us|eu)\.i\./, "https://$1-assets.i.");
 
 /**
  * Security headers. The CSP deliberately allows inline styles/scripts because
@@ -34,6 +39,15 @@ const nextConfig: NextConfig = {
   async headers() {
     return [{ source: '/:path*', headers: securityHeaders }];
   },
+  async rewrites() {
+    return [
+      { source: '/ingest/static/:path*', destination: `${posthogAssets}/static/:path*` },
+      { source: '/ingest/array/:path*', destination: `${posthogAssets}/array/:path*` },
+      { source: '/ingest/:path*', destination: `${posthogHost}/:path*` },
+    ];
+  },
+  // PostHog's API uses trailing slashes
+  skipTrailingSlashRedirect: true,
   turbopack: {
     rules: {
       "*.css": {
@@ -44,4 +58,17 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+/**
+ * Source maps upload only when SENTRY_AUTH_TOKEN is present at build time (CI); otherwise the
+ * build is unchanged. `/monitoring` tunnels browser events through the console's own origin.
+ */
+export default withSentryConfig(nextConfig, {
+  org: process.env.SENTRY_ORG,
+  project: process.env.SENTRY_PROJECT ?? 'bocardo-admin',
+  authToken: process.env.SENTRY_AUTH_TOKEN,
+  silent: !process.env.CI,
+  tunnelRoute: '/monitoring',
+  widenClientFileUpload: true,
+  sourcemaps: { disable: !process.env.SENTRY_AUTH_TOKEN, deleteSourcemapsAfterUpload: true },
+  telemetry: false,
+});

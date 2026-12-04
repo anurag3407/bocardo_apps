@@ -4,6 +4,8 @@
 #   API_ENV_FILE    (secret)   full contents of the API's .env; skipped when empty, keeping the file on disk
 #   SUPABASE_SEND_SMS_HOOK_SECRET, DEV_OTP_WEBHOOK_URL, FIREBASE_SERVICE_ACCOUNT_BASE64, SUPABASE_SERVICE_ROLE_KEY (secrets, optional) upserted into api.env
 #   GOOGLE_MAPS_API_KEY (secret) + GEO_PROVIDER / MAPS_ROUTING_TIER (variables, optional)  upserted into api.env
+#   SENTRY_DSN, POSTHOG_API_KEY, POSTHOG_PERSONAL_API_KEY, SENTRY_AUTH_TOKEN (secrets, optional) and
+#   POSTHOG_HOST, POSTHOG_PROJECT_ID, SENTRY_ORG (variables, optional)            upserted into api.env (telemetry)
 #   TURN_SECRET     (secret, optional) enables the coturn relay: writes shared/turn.env and TURN_* into api.env
 #                   (TURN_URLS / TURN_EXTERNAL_IP variables override the auto-detected public IP)
 #   API_DOMAIN      (variable) e.g. api.bocardo.in — must resolve to this VPS
@@ -66,6 +68,17 @@ apply_secret GOOGLE_MAPS_API_KEY "${GOOGLE_MAPS_API_KEY:-}"
 if [[ -n "${GOOGLE_MAPS_API_KEY:-}" ]]; then
   apply_secret GEO_PROVIDER "${GEO_PROVIDER:-google}"
   apply_secret MAPS_ROUTING_TIER "${MAPS_ROUTING_TIER:-essentials}"
+fi
+
+# ── Telemetry: Sentry (errors) + PostHog (analytics); the console reads both back ─
+apply_secret SENTRY_DSN "${SENTRY_DSN:-}"
+apply_secret SENTRY_AUTH_TOKEN "${SENTRY_AUTH_TOKEN:-}"
+apply_secret SENTRY_ORG "${SENTRY_ORG:-}"
+apply_secret POSTHOG_API_KEY "${POSTHOG_API_KEY:-}"
+apply_secret POSTHOG_PERSONAL_API_KEY "${POSTHOG_PERSONAL_API_KEY:-}"
+apply_secret POSTHOG_PROJECT_ID "${POSTHOG_PROJECT_ID:-}"
+if [[ -n "${POSTHOG_API_KEY:-}" ]]; then
+  apply_secret POSTHOG_HOST "${POSTHOG_HOST:-https://us.i.posthog.com}"
 fi
 
 # ── TURN relay for in-app calls ────────────────────────────────────────────────

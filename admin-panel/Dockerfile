@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.7
+# syntax=docker/dockerfile:1.10
 # ── build ──────────────────────────────────────────────
 FROM node:22-alpine AS build
 WORKDIR /app
@@ -18,12 +18,23 @@ ARG NEXT_PUBLIC_API_URL=https://api.bocardo.in
 ARG NEXT_PUBLIC_SUPABASE_URL
 ARG NEXT_PUBLIC_SUPABASE_ANON_KEY
 ARG NEXT_PUBLIC_GOOGLE_MAPS_API_KEY
+ARG NEXT_PUBLIC_POSTHOG_KEY
+ARG NEXT_PUBLIC_POSTHOG_HOST=https://us.i.posthog.com
+ARG NEXT_PUBLIC_SENTRY_DSN
+ARG NEXT_PUBLIC_RELEASE
+ARG SENTRY_ORG
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL \
     NEXT_PUBLIC_SUPABASE_URL=$NEXT_PUBLIC_SUPABASE_URL \
     NEXT_PUBLIC_SUPABASE_ANON_KEY=$NEXT_PUBLIC_SUPABASE_ANON_KEY \
-    NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=$NEXT_PUBLIC_GOOGLE_MAPS_API_KEY
+    NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=$NEXT_PUBLIC_GOOGLE_MAPS_API_KEY \
+    NEXT_PUBLIC_POSTHOG_KEY=$NEXT_PUBLIC_POSTHOG_KEY \
+    NEXT_PUBLIC_POSTHOG_HOST=$NEXT_PUBLIC_POSTHOG_HOST \
+    NEXT_PUBLIC_SENTRY_DSN=$NEXT_PUBLIC_SENTRY_DSN \
+    NEXT_PUBLIC_RELEASE=$NEXT_PUBLIC_RELEASE \
+    SENTRY_ORG=$SENTRY_ORG
 
-RUN pnpm build
+# Optional Sentry source-map upload: the token is a BuildKit secret, never an image layer.
+RUN --mount=type=secret,id=sentry_token,env=SENTRY_AUTH_TOKEN,required=false pnpm build
 
 # ── run ────────────────────────────────────────────────
 FROM node:22-alpine

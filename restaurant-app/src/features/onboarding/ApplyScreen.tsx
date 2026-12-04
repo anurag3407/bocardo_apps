@@ -34,6 +34,7 @@ import {
   useTheme,
 } from '@/ui';
 import { OnboardingStatusView } from './OnboardingStatusView';
+import { track } from '@/core/telemetry';
 
 const STEPS = [
   { index: 1, title: 'Restaurant', icon: 'storefront-outline' as const },
@@ -324,6 +325,7 @@ export function ApplyScreen() {
 
       if (isEditing && existingApp) {
         await partnerResubmit(existingApp.id, payload);
+        track('restaurant_application_resubmitted');
         Alert.alert(
           'Application Resubmitted',
           'Your updated details and documents have been sent to Bocardo Ops for review.',
@@ -331,6 +333,7 @@ export function ApplyScreen() {
         setIsEditing(false);
       } else {
         await partnerApply(payload);
+        track('restaurant_application_submitted');
         Alert.alert(
           'Application Submitted!',
           'Your restaurant details and FSSAI documents have been submitted to Bocardo Ops.',

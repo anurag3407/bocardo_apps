@@ -12,6 +12,7 @@ import { env } from '@/core/config/env';
 import { stopTracking } from '@/core/location/background-tracking';
 import { formatPaise } from '@/lib/format';
 import { APPEARANCE_LABEL, AppearanceSheet, Badge, Icon, Logo, radius, Row, Screen, SettingsGroup, SettingsRow, spacing, Text, useColorMode, useTheme, type IconName } from '@/ui';
+import { PrivacySettingsRow } from '@/core/telemetry';
 
 export function ProfileScreen() {
   const t = useTheme();
@@ -88,6 +89,10 @@ export function ProfileScreen() {
 
       <SettingsGroup title="Preferences">
         <SettingsRow icon="color-palette-outline" title="Appearance" value={APPEARANCE_LABEL[appearance]} onPress={() => setAppearanceOpen(true)} />
+      </SettingsGroup>
+
+      <SettingsGroup title="Privacy & data">
+        <PrivacySettingsRow />
       </SettingsGroup>
 
       <SettingsGroup title="Help & legal">

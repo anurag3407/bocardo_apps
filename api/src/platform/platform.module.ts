@@ -1,4 +1,5 @@
 import { Global, Module } from '@nestjs/common';
+import { AnalyticsService } from './analytics/analytics.service';
 import { AuditService } from './audit/audit.service';
 import { AppConfigService } from './config/app-config.service';
 import { NotificationsService } from './notifications/notifications.service';
@@ -16,6 +17,7 @@ import { OutboxService } from './outbox/outbox.service';
     NotificationsService,
     AuditService,
     AppConfigService,
+    AnalyticsService,
   ],
   exports: [
     OutboxService,
@@ -24,6 +26,7 @@ import { OutboxService } from './outbox/outbox.service';
     NotificationsService,
     AuditService,
     AppConfigService,
+    AnalyticsService,
   ],
 })
 export class PlatformModule {}

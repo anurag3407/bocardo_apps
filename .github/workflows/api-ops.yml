@@ -63,6 +63,13 @@ jobs:
           GEO_PROVIDER: ${{ vars.GEO_PROVIDER }}
           MAPS_ROUTING_TIER: ${{ vars.MAPS_ROUTING_TIER }}
           TURN_SECRET: ${{ secrets.TURN_SECRET }}
+          SENTRY_DSN: ${{ secrets.API_SENTRY_DSN }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+          POSTHOG_API_KEY: ${{ vars.POSTHOG_PROJECT_KEY }}
+          POSTHOG_HOST: ${{ vars.POSTHOG_HOST }}
+          POSTHOG_PERSONAL_API_KEY: ${{ secrets.POSTHOG_PERSONAL_API_KEY }}
+          POSTHOG_PROJECT_ID: ${{ vars.POSTHOG_PROJECT_ID }}
           TURN_URLS: ${{ vars.TURN_URLS }}
           TURN_EXTERNAL_IP: ${{ vars.TURN_EXTERNAL_IP }}
           ADMIN_DOMAIN: ${{ vars.ADMIN_DOMAIN }}
