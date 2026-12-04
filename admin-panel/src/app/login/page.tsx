@@ -34,5 +34,12 @@ export default function LoginPage({ searchParams }: PageProps<'/login'>) {
 
 async function Login({ searchParams }: Pick<PageProps<'/login'>, 'searchParams'>) {
   const { error } = await searchParams;
-  return <LoginForm notAdmin={error === 'not_admin'} />;
+  const code = Array.isArray(error) ? error[0] : error;
+  return <LoginForm initialError={code ? (LOGIN_ERRORS[code] ?? LOGIN_ERRORS.oauth) : null} />;
 }
+
+const LOGIN_ERRORS: Record<string, string> = {
+  not_admin: 'This account does not have console access.',
+  not_invited: 'This Google account is not a Bocardo admin. Ask a super admin to invite your email first.',
+  oauth: 'Google sign-in did not complete. Please try again.',
+};

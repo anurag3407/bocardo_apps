@@ -30,7 +30,7 @@ file_size_limit = "10MiB"
 [auth]
 enabled = true
 site_url = "http://localhost:3000"
-additional_redirect_urls = ["bocardo-customer://", "bocardo-restaurant://", "bocardo-rider://"]
+additional_redirect_urls = ["bocardo-customer://", "bocardo-restaurant://", "bocardo-rider://", "http://localhost:3000/auth/callback"]
 jwt_expiry = 3600
 enable_refresh_token_rotation = true
 enable_signup = true
@@ -57,14 +57,27 @@ account_sid = "env(TWILIO_ACCOUNT_SID)"
 message_service_sid = "env(TWILIO_MESSAGE_SERVICE_SID)"
 auth_token = "env(TWILIO_AUTH_TOKEN)"
 
+# Console sign-in is email + password only (no TOTP step).
 [auth.mfa.totp]
-enroll_enabled = true
-verify_enabled = true
+enroll_enabled = false
+verify_enabled = false
 
 # Puts app_roles / admin_role into every access token (see migration 0002).
 [auth.hook.custom_access_token]
 enabled = true
 uri = "pg-functions://postgres/public/custom_access_token_hook"
+
+# Admin console Google sign-in: refuse Google sign-ups that are not invited admins (migration 0010).
+[auth.hook.before_user_created]
+enabled = true
+uri = "pg-functions://postgres/public/before_user_created_hook"
+
+# Admin console only. Client from GCP project "bocardo" → Google Auth Platform → Clients.
+[auth.external.google]
+enabled = true
+client_id = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID)"
+secret = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET)"
+skip_nonce_check = false
 
 # SMS pumping protection: Supabase hands every OTP to the API, which only sends it (via MSG91,
 # DLT-registered template) if the app first obtained a verified ticket from POST /auth/otp-ticket.

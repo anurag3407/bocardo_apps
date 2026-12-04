@@ -1,172 +1,63 @@
 'use client';
 
 import { ShieldCheck } from 'lucide-react';
-import { useRouter } from 'next/navigation';
-import { useState, type FormEvent } from 'react';
-import { Button, ErrorNote, Input, Logo } from '@/components/ui';
-import { isAdmin, type AdminClaims } from '@/core/auth/claims';
+import { useState } from 'react';
+import { Button, ErrorNote, Logo } from '@/components/ui';
 import { supabase } from '@/core/auth/supabase-browser';
 
-/** Email + password, then TOTP when the admin has MFA enrolled (required for production admins). */
-export function LoginForm({ notAdmin }: { notAdmin: boolean }) {
-  const router = useRouter();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [mfa, setMfa] = useState<{ factorId: string } | null>(null);
-  const [enroll, setEnroll] = useState<{ factorId: string; qr: string; secret: string } | null>(null);
-  const [code, setCode] = useState('');
-  const [error, setError] = useState<string | null>(notAdmin ? 'This account does not have console access.' : null);
+/**
+ * Google sign-in for console admins. Only Google accounts whose email already belongs to an
+ * admin can get in: the database refuses new Google sign-ups (before_user_created hook), and
+ * the callback route and the API both check the admin role.
+ */
+export function LoginForm({ initialError }: { initialError: string | null }) {
+  const [error, setError] = useState<string | null>(initialError);
   const [loading, setLoading] = useState(false);
-  const requireMfa =
-    process.env.NEXT_PUBLIC_REQUIRE_ADMIN_MFA !== 'false' && process.env.NODE_ENV === 'production';
 
-  const finish = async () => {
-    // new JWT may carry freshly granted admin claims
-    await supabase.auth.refreshSession();
-    if (requireMfa) {
-      const { data: level } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-      if (level?.currentLevel !== 'aal2') {
-        await supabase.auth.signOut();
-        setError('Two-factor authentication is required for console access.');
-        setLoading(false);
-        return;
-      }
-    }
-    const { data } = await supabase.auth.getClaims();
-    const claims = data?.claims as AdminClaims | undefined;
-    if (!isAdmin(claims)) {
-      await supabase.auth.signOut();
-      setError('This account does not have console access.');
-      setLoading(false);
-      return;
-    }
-    router.replace('/');
-    router.refresh();
-  };
-
-  const beginEnrollment = async () => {
-    // Clean up any abandoned unverified TOTP factors so re-enrollment never collides on friendlyName.
-    const { data: existing } = await supabase.auth.mfa.listFactors();
-    const unverified = (existing?.all ?? []).filter(
-      (f) => f.factor_type === 'totp' && f.status === 'unverified',
-    );
-    await Promise.all(
-      unverified.map((f) => supabase.auth.mfa.unenroll({ factorId: f.id }).catch(() => undefined)),
-    );
-
-    const { data, error: enrollError } = await supabase.auth.mfa.enroll({
-      factorType: 'totp',
-      friendlyName: 'Bocardo console',
-    });
-    if (enrollError || !data) {
-      await supabase.auth.signOut();
-      setError(enrollError?.message ?? 'Could not start two-factor setup. Contact a super admin.');
-      setLoading(false);
-      return;
-    }
-    setEnroll({ factorId: data.id, qr: data.totp.qr_code, secret: data.totp.secret });
-    setLoading(false);
-  };
-
-  const signIn = async (e: FormEvent) => {
-    e.preventDefault();
+  const signIn = async () => {
     setLoading(true);
     setError(null);
-    const { error: err } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    const { error: err } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: `${window.location.origin}/auth/callback`,
+        queryParams: { prompt: 'select_account' },
+      },
+    });
+    // On success the browser is already navigating to Google.
     if (err) {
       setError(err.message);
       setLoading(false);
-      return;
     }
-    const { data: aal, error: aalError } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-    if (aalError) {
-      await supabase.auth.signOut();
-      setError('Could not verify the security level of this session. Sign in again.');
-      setLoading(false);
-      return;
-    }
-    if (aal && aal.nextLevel === 'aal2' && aal.currentLevel !== 'aal2') {
-      const { data: factors, error: factorsError } = await supabase.auth.mfa.listFactors();
-      const totp = factors?.totp?.[0];
-      if (factorsError || !totp) {
-        // Fail closed: an admin session must never fall back to password-only.
-        await supabase.auth.signOut();
-        setError('Two-factor authentication is required for console access. Contact a super admin.');
-        setLoading(false);
-        return;
-      }
-      setMfa({ factorId: totp.id });
-      setLoading(false);
-      return;
-    }
-    // No verified factor yet: let the admin enroll instead of locking them out.
-    if (requireMfa && aal?.currentLevel !== 'aal2') {
-      await beginEnrollment();
-      return;
-    }
-    await finish();
-  };
-
-  const pendingFactorId = mfa?.factorId ?? enroll?.factorId;
-
-  const verify = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!pendingFactorId) return;
-    setLoading(true);
-    setError(null);
-    const { error: err } = await supabase.auth.mfa.challengeAndVerify({
-      factorId: pendingFactorId,
-      code,
-    });
-    if (err) {
-      setError(err.message);
-      setLoading(false);
-      return;
-    }
-    await finish();
   };
 
   return (
     <div className="w-full max-w-sm">
       <div className="mb-8">
         <Logo size={40} className="mb-8 lg:hidden" />
-        <h2 className="text-2xl font-extrabold tracking-tight">{pendingFactorId ? 'Two-step verification' : 'Welcome back'}</h2>
-        <p className="mt-1 text-sm text-muted">
-          {enroll
-            ? 'Scan the QR code with an authenticator app, then enter the 6-digit code.'
-            : pendingFactorId
-              ? 'Enter the 6-digit code from your authenticator app.'
-              : 'Sign in to the operations console.'}
-        </p>
+        <h2 className="text-2xl font-extrabold tracking-tight">Welcome back</h2>
+        <p className="mt-1 text-sm text-muted">Sign in to the operations console with your Google account.</p>
       </div>
-      {pendingFactorId ? (
-        <form onSubmit={verify} className="flex flex-col gap-4">
-          {enroll ? (
-            <div className="flex flex-col items-center gap-3 rounded-xl border border-border bg-surface p-4">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={enroll.qr} alt="Authenticator QR code" className="size-44" />
-              <p className="text-center text-xs text-subtle">
-                Cannot scan? Enter this key:
-                <br />
-                <span className="font-mono text-text">{enroll.secret}</span>
-              </p>
-            </div>
-          ) : null}
-          <Input label="Authenticator code" inputMode="numeric" autoFocus maxLength={6} value={code} onChange={(e) => setCode(e.target.value)} className="h-11 text-center font-mono text-lg tracking-[0.5em]" />
-          <Button type="submit" loading={loading} className="h-11">Verify</Button>
-        </form>
-      ) : (
-        <form onSubmit={signIn} className="flex flex-col gap-4">
-          <Input label="Email" type="email" autoComplete="email" placeholder="admin@bocardo.in" required value={email} onChange={(e) => setEmail(e.target.value)} className="h-11" />
-          <Input label="Password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} className="h-11" />
-          <Button type="submit" loading={loading} className="mt-2 h-11">Sign in</Button>
-        </form>
-      )}
+      <Button type="button" onClick={signIn} loading={loading} className="h-11 w-full">
+        <GoogleMark />
+        Continue with Google
+      </Button>
       {error ? <div className="mt-4"><ErrorNote error={new Error(error)} /></div> : null}
       <p className="mt-8 flex items-center gap-1.5 text-xs text-subtle">
         <ShieldCheck className="size-3.5" aria-hidden />
-        Admin access is audited. MFA is required in production.
+        Invited admins only. Admin access is audited.
       </p>
     </div>
+  );
+}
+
+function GoogleMark() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-4 shrink-0 rounded-full bg-white p-px" aria-hidden>
+      <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.56c2.08-1.92 3.28-4.74 3.28-8.1z" />
+      <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.56-2.77c-.98.66-2.23 1.06-3.72 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84A11 11 0 0 0 12 23z" />
+      <path fill="#FBBC05" d="M5.84 14.1A6.6 6.6 0 0 1 5.5 12c0-.73.13-1.44.34-2.1V7.06H2.18A11 11 0 0 0 1 12c0 1.77.42 3.45 1.18 4.94l3.66-2.84z" />
+      <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15A10.96 10.96 0 0 0 12 1 11 11 0 0 0 2.18 7.06l3.66 2.84C6.71 7.31 9.14 5.38 12 5.38z" />
+    </svg>
   );
 }
