@@ -38,7 +38,13 @@ export async function proxy(request: NextRequest) {
     if (claims) url.searchParams.set('error', 'not_admin');
     return NextResponse.redirect(url);
   }
-  if (isAdmin(claims) && onLogin) return NextResponse.redirect(new URL('/', request.url));
+  if (isAdmin(claims) && onLogin) {
+    // nextUrl carries the public host; request.url is the container's bind address behind Caddy
+    const url = request.nextUrl.clone();
+    url.pathname = '/';
+    url.search = '';
+    return NextResponse.redirect(url);
+  }
   return response;
 }
 

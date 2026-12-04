@@ -10,8 +10,13 @@ type CookieToSet = { name: string; value: string; options?: Parameters<NextRespo
  */
 export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams;
+  // Behind Caddy, request.url is the container's bind address (0.0.0.0:3000): build redirects
+  // from the public host the browser actually used.
+  const host = request.headers.get('x-forwarded-host') ?? request.headers.get('host');
+  const proto = request.headers.get('x-forwarded-proto') ?? request.nextUrl.protocol.replace(':', '');
+  const origin = host ? `${proto}://${host}` : request.nextUrl.origin;
   const toLogin = (error: string) => {
-    const url = new URL('/login', request.url);
+    const url = new URL('/login', origin);
     url.search = '';
     url.searchParams.set('error', error);
     return url;
@@ -36,7 +41,7 @@ export async function GET(request: NextRequest) {
   });
 
   const { error } = await supabase.auth.exchangeCodeForSession(code);
-  let target = new URL('/', request.url);
+  let target = new URL('/', origin);
   if (error) {
     target = toLogin('oauth');
   } else {
