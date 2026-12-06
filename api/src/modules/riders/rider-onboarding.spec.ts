@@ -1,3 +1,4 @@
+import { parseIsoDateOnly } from '../../common/http/schemas';
 import {
   AadhaarRegex,
   DlRegex,
@@ -142,6 +143,36 @@ describe('Rider Onboarding Compliance & Validation (Indian Fleet Standards)', ()
       const parsed = RiderApplyDto.schema.safeParse(invalid);
       expect(parsed.success).toBe(false);
     });
+
+    it('rejects swapped or non-existent calendar dates for DOB and licence expiry', () => {
+      for (const badDate of ['1998-25-05', '1998-00-15', '1998-13-01', '1999-02-29', '1998-02-30', '1998-04-31']) {
+        expect(RiderApplyDto.schema.safeParse({ ...validMotorcyclePayload, dob: badDate }).success).toBe(false);
+      }
+      for (const badExpiry of ['2032-31-12', '2032-00-01', '2030-02-29', '2030-02-30', '2030-04-31']) {
+        expect(
+          RiderApplyDto.schema.safeParse({ ...validMotorcyclePayload, licenseExpiryDate: badExpiry }).success,
+        ).toBe(false);
+      }
+    });
+
+    it('accepts valid leap-day DOB and rejects underage DOB or expired licence', () => {
+      expect(RiderApplyDto.schema.safeParse({ ...validMotorcyclePayload, dob: '2000-02-29' }).success).toBe(true);
+      const tooYoungYear = new Date().getUTCFullYear() - 16;
+      expect(
+        RiderApplyDto.schema.safeParse({ ...validMotorcyclePayload, dob: `${tooYoungYear}-01-01` }).success,
+      ).toBe(false);
+      expect(
+        RiderApplyDto.schema.safeParse({ ...validMotorcyclePayload, licenseExpiryDate: '2020-01-01' }).success,
+      ).toBe(false);
+    });
+  });
+
+  describe('parseIsoDateOnly defensive guard', () => {
+    it('parses valid YYYY-MM-DD to UTC midnight and rejects invalid calendar dates', () => {
+      expect(parseIsoDateOnly('1998-05-15', 'DOB').toISOString()).toBe('1998-05-15T00:00:00.000Z');
+      expect(() => parseIsoDateOnly('1998-25-05', 'DOB')).toThrow();
+      expect(() => parseIsoDateOnly('2026-02-30', 'DOB')).toThrow();
+    });
   });
 
   describe('RiderResubmitDto schema validation', () => {
@@ -156,12 +187,14 @@ describe('Rider Onboarding Compliance & Validation (Indian Fleet Standards)', ()
       expect(parsed.success).toBe(true);
     });
 
-    it('enforces regex on partial updates', () => {
+    it('enforces regex and date validation on partial updates', () => {
       const invalidResubmit = {
         bankIfsc: 'INVALID_IFSC',
       };
       const parsed = RiderResubmitDto.schema.safeParse(invalidResubmit);
       expect(parsed.success).toBe(false);
+      expect(RiderResubmitDto.schema.safeParse({ dob: '1998-25-05' }).success).toBe(false);
+      expect(RiderResubmitDto.schema.safeParse({ licenseExpiryDate: '2030-02-30' }).success).toBe(false);
     });
   });
 });

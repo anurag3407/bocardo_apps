@@ -112,6 +112,18 @@ describe('Restaurant Onboarding Compliance & Validation (Swiggy / Zomato Standar
       const noAddress = { ...validPayload, addressLine: '' };
       expect(RestaurantApplyDto.schema.safeParse(noAddress).success).toBe(false);
     });
+
+    it('rejects invalid or expired FSSAI expiry dates', () => {
+      expect(
+        RestaurantApplyDto.schema.safeParse({ ...validPayload, fssaiExpiryDate: '2028-31-12' }).success,
+      ).toBe(false);
+      expect(
+        RestaurantApplyDto.schema.safeParse({ ...validPayload, fssaiExpiryDate: '2028-02-30' }).success,
+      ).toBe(false);
+      expect(
+        RestaurantApplyDto.schema.safeParse({ ...validPayload, fssaiExpiryDate: '2020-01-01' }).success,
+      ).toBe(false);
+    });
   });
 
   describe('RestaurantResubmitDto schema validation', () => {

@@ -11,6 +11,7 @@ interface DocumentPickerFieldProps {
   currentPath?: string | null;
   onUploaded: (path: string) => void;
   required?: boolean;
+  error?: string | null;
 }
 
 export function DocumentPickerField({
@@ -21,6 +22,7 @@ export function DocumentPickerField({
   currentPath,
   onUploaded,
   required = false,
+  error,
 }: DocumentPickerFieldProps) {
   const t = useTheme();
   const [uploading, setUploading] = useState(false);
@@ -43,7 +45,12 @@ export function DocumentPickerField({
   const isUploaded = !!currentPath;
 
   return (
-    <Card style={{ gap: spacing.sm, backgroundColor: t.surfaceRaised }}>
+    <Card
+      style={{
+        gap: spacing.sm,
+        backgroundColor: t.surfaceRaised,
+        ...(error ? { borderColor: t.danger, borderWidth: 1.5 } : {}),
+      }}>
       <Row justify="space-between" style={{ alignItems: 'center' }}>
         <View style={{ flex: 1, gap: 2 }}>
           <Row gap={spacing.xs} style={{ alignItems: 'center' }}>
@@ -74,6 +81,14 @@ export function DocumentPickerField({
           <Icon name="document-text-outline" size={14} color={t.textMuted} />
           <Text variant="caption" muted numberOfLines={1} style={{ flex: 1, fontSize: 11 }}>
             {currentPath}
+          </Text>
+        </Row>
+      ) : null}
+      {error ? (
+        <Row gap={spacing.xs} style={{ alignItems: 'center' }}>
+          <Icon name="alert-circle" size={14} color={t.dangerText} />
+          <Text variant="caption" color={t.dangerText} style={{ flex: 1 }}>
+            {error}
           </Text>
         </Row>
       ) : null}

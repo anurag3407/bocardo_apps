@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { AppError } from '../../common/errors/app-error';
-import { iso } from '../../common/http/schemas';
+import { iso, parseIsoDateOnly } from '../../common/http/schemas';
 import { DB, type Db } from '../../infra/database/database';
 import { RealtimePublisher, topics } from '../../infra/realtime/realtime-publisher';
 import { StorageService } from '../../infra/storage/storage.service';
@@ -94,14 +94,18 @@ export class RidersService {
           vehicle_type: input.vehicleType,
           vehicle_number: input.vehicleNumber ?? null,
           license_number: input.licenseNumber ?? null,
-          license_expiry_date: input.licenseExpiryDate ? new Date(input.licenseExpiryDate) : null,
+          license_expiry_date: input.licenseExpiryDate
+            ? parseIsoDateOnly(input.licenseExpiryDate, 'Driving licence expiry date')
+            : null,
           license_front_path: input.licenseFrontPath ?? null,
           license_back_path: input.licenseBackPath ?? null,
           rc_number: input.vehicleNumber ?? null,
           rc_document_path: input.rcDocumentPath ?? null,
           insurance_policy_number: input.insurancePolicyNumber ?? null,
-          insurance_expiry_date: input.insuranceExpiryDate ? new Date(input.insuranceExpiryDate) : null,
-          dob: new Date(input.dob),
+          insurance_expiry_date: input.insuranceExpiryDate
+            ? parseIsoDateOnly(input.insuranceExpiryDate, 'Insurance expiry date')
+            : null,
+          dob: parseIsoDateOnly(input.dob, 'Date of birth'),
           gender: input.gender ?? null,
           current_address: input.currentAddress,
           emergency_contact_name: input.emergencyContactName,
@@ -175,7 +179,9 @@ export class RidersService {
           ...(input.vehicleNumber !== undefined && { vehicle_number: input.vehicleNumber }),
           ...(input.licenseNumber !== undefined && { license_number: input.licenseNumber }),
           ...(input.licenseExpiryDate !== undefined && {
-            license_expiry_date: input.licenseExpiryDate ? new Date(input.licenseExpiryDate) : null,
+            license_expiry_date: input.licenseExpiryDate
+              ? parseIsoDateOnly(input.licenseExpiryDate, 'Driving licence expiry date')
+              : null,
           }),
           ...(input.licenseFrontPath !== undefined && { license_front_path: input.licenseFrontPath }),
           ...(input.licenseBackPath !== undefined && { license_back_path: input.licenseBackPath }),
@@ -184,9 +190,13 @@ export class RidersService {
             insurance_policy_number: input.insurancePolicyNumber,
           }),
           ...(input.insuranceExpiryDate !== undefined && {
-            insurance_expiry_date: input.insuranceExpiryDate ? new Date(input.insuranceExpiryDate) : null,
+            insurance_expiry_date: input.insuranceExpiryDate
+              ? parseIsoDateOnly(input.insuranceExpiryDate, 'Insurance expiry date')
+              : null,
           }),
-          ...(input.dob !== undefined && { dob: input.dob ? new Date(input.dob) : null }),
+          ...(input.dob !== undefined && {
+            dob: input.dob ? parseIsoDateOnly(input.dob, 'Date of birth') : null,
+          }),
           ...(input.gender !== undefined && { gender: input.gender }),
           ...(input.currentAddress !== undefined && { current_address: input.currentAddress }),
           ...(input.emergencyContactName !== undefined && {

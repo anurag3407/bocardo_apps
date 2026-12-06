@@ -10,9 +10,12 @@ import { ridersApply, ridersResubmit } from '@/core/api/generated/rider/rider';
 import { refreshClaims, signOut } from '@/core/auth/auth-actions';
 import { useSession } from '@/core/auth/session-store';
 import {
+  addDaysIso,
   Button,
   Card,
+  DateField,
   Divider,
+  formatDisplayDate,
   Icon,
   Input,
   Logo,
@@ -20,10 +23,22 @@ import {
   Row,
   Screen,
   spacing,
+  subtractYearsIso,
   Text,
+  todayIsoDate,
   useTheme,
 } from '@/ui';
 import { DocumentPickerField } from './DocumentPickerField';
+import {
+  normalizeDlNumber,
+  normalizeVehicleNumber,
+  validateStep1,
+  validateStep2,
+  validateStep3,
+  validateStep4,
+  type FieldErrors,
+  type OnboardingField,
+} from './onboarding-validation';
 import { track } from '@/core/telemetry';
 
 const VEHICLES: { key: RiderApplyDtoVehicleType; label: string; emoji: string }[] = [
@@ -117,134 +132,75 @@ export function ApplyScreen({ initialProfile, onComplete, onCancel }: ApplyScree
   );
 
   const [declaration, setDeclaration] = useState(false);
+  const [errors, setErrors] = useState<FieldErrors>({});
 
-  // Validation helpers
-  const validateStep1 = () => {
-    if (fullName.trim().length < 2) {
-      Alert.alert('Full Name Required', 'Please enter your full legal name as on government ID.');
-      return false;
-    }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(dob.trim())) {
-      Alert.alert('Invalid Date of Birth', 'Please enter your date of birth in YYYY-MM-DD format (e.g. 1998-05-15).');
-      return false;
-    }
-    const birthDate = new Date(dob.trim());
-    const now = new Date();
-    let age = now.getFullYear() - birthDate.getFullYear();
-    const m = now.getMonth() - birthDate.getMonth();
-    if (m < 0 || (m === 0 && now.getDate() < birthDate.getDate())) age--;
-    if (age < 18) {
-      Alert.alert('Age Requirement', 'You must be at least 18 years of age to deliver with Bocardo.');
-      return false;
-    }
-    if (currentAddress.trim().length < 10) {
-      Alert.alert('Address Required', 'Please enter your complete current residential address (min 10 characters).');
-      return false;
-    }
-    if (emergencyContactName.trim().length < 2) {
-      Alert.alert('Emergency Contact', 'Please provide an emergency contact person name.');
-      return false;
-    }
-    if (!/^[6-9]\d{9}$/.test(emergencyContactPhone.trim())) {
-      Alert.alert('Emergency Contact Phone', 'Please enter a valid 10-digit Indian mobile number for emergency contact.');
-      return false;
-    }
-    return true;
+  const todayIso = todayIsoDate();
+  const minDob = subtractYearsIso(todayIso, 100);
+  const maxDob = subtractYearsIso(todayIso, 18);
+  const minExpiry = addDaysIso(todayIso, 1);
+  const maxExpiry = `${new Date().getFullYear() + 30}-12-31`;
+
+  const clearError = (field: OnboardingField) => {
+    setErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
   };
 
-  const validateStep2 = () => {
-    if (vehicleType !== 'bicycle') {
-      const cleanVeh = vehicleNumber.replace(/\s+/g, '').toUpperCase();
-      if (!/^[A-Z]{2}[0-9]{1,2}[A-Z]{0,3}[0-9]{4}$/.test(cleanVeh)) {
-        Alert.alert('Invalid Vehicle Number', 'Please enter a valid registration number (e.g. MH12AB1234 or KA01A1234).');
-        return false;
-      }
-      if (!rcDocumentPath) {
-        Alert.alert('Vehicle RC Photo Needed', 'Please upload a photo of your vehicle registration certificate (RC).');
-        return false;
-      }
-      const cleanDl = licenseNumber.replace(/[\s-]+/g, '').toUpperCase();
-      if (cleanDl.length < 10 || cleanDl.length > 20) {
-        Alert.alert('Invalid Driving Licence', 'Please enter a valid driving licence number.');
-        return false;
-      }
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(licenseExpiryDate.trim())) {
-        Alert.alert('Invalid Licence Expiry', 'Please enter your driving licence expiry date in YYYY-MM-DD format.');
-        return false;
-      }
-      if (new Date(licenseExpiryDate.trim()).getTime() <= Date.now()) {
-        Alert.alert('Licence Expired', 'Your driving licence must be currently valid.');
-        return false;
-      }
-      if (!licenseFrontPath) {
-        Alert.alert('DL Photo Needed', 'Please upload the front photo of your driving licence.');
-        return false;
-      }
-    }
-    return true;
-  };
-
-  const validateStep3 = () => {
-    const cleanAadhaar = aadhaarNumber.replace(/\s+/g, '');
-    if (cleanAadhaar || !initialProfile?.aadhaarNumber) {
-      if (!/^\d{12}$/.test(cleanAadhaar)) {
-        Alert.alert('Invalid Aadhaar', 'Please enter a valid 12-digit Aadhaar number.');
-        return false;
-      }
-    }
-    if (!aadhaarFrontPath) {
-      Alert.alert('Aadhaar Photo Needed', 'Please upload the front photo of your Aadhaar card.');
-      return false;
-    }
-    const cleanPan = panNumber.trim().toUpperCase();
-    if (!/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/.test(cleanPan)) {
-      Alert.alert('Invalid PAN Number', 'Please enter a valid 10-digit PAN (e.g. ABCDE1234F).');
-      return false;
-    }
-    if (!panCardPath) {
-      Alert.alert('PAN Card Photo Needed', 'Please upload a photo of your PAN card.');
-      return false;
-    }
-    return true;
-  };
-
-  const validateStep4 = () => {
-    if (bankBeneficiaryName.trim().length < 2) {
-      Alert.alert('Beneficiary Name', 'Please enter the account holder name exactly as on bank records.');
-      return false;
-    }
-    if (bankName.trim().length < 2) {
-      Alert.alert('Bank Name', 'Please enter your bank name (e.g. HDFC Bank, SBI).');
-      return false;
-    }
-    const cleanAcct = bankAccountNumber.trim();
-    if (cleanAcct || !initialProfile?.bankAccountNumber) {
-      if (!/^\d{9,18}$/.test(cleanAcct)) {
-        Alert.alert('Invalid Bank Account', 'Bank account number must be between 9 and 18 digits.');
-        return false;
-      }
-      if (cleanAcct !== confirmAccountNumber.trim()) {
-        Alert.alert('Account Number Mismatch', 'The re-entered bank account number does not match.');
-        return false;
-      }
-    }
-    const cleanIfsc = bankIfsc.trim().toUpperCase();
-    if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(cleanIfsc)) {
-      Alert.alert('Invalid IFSC Code', 'Please enter a valid 11-character IFSC code (e.g. HDFC0001234).');
-      return false;
-    }
-    if (!bankChequeDocumentPath) {
-      Alert.alert('Bank Proof Required', 'Please upload a photo of your cancelled cheque or passbook for payout verification.');
+  const applyStepResult = (res: ReturnType<typeof validateStep1>): boolean => {
+    setErrors(res.errors);
+    if (!res.valid && res.firstError) {
+      Alert.alert(res.firstError.title, res.firstError.message);
       return false;
     }
     return true;
   };
 
   const handleNext = () => {
-    if (step === 1 && validateStep1()) setStep(2);
-    else if (step === 2 && validateStep2()) setStep(3);
-    else if (step === 3 && validateStep3()) setStep(4);
-    else if (step === 4 && validateStep4()) setStep(5);
+    if (step === 1) {
+      const res = validateStep1({
+        fullName,
+        dob,
+        currentAddress,
+        emergencyContactName,
+        emergencyContactPhone,
+        todayIso,
+      });
+      if (applyStepResult(res)) setStep(2);
+    } else if (step === 2) {
+      const res = validateStep2({
+        vehicleType,
+        vehicleNumber,
+        rcDocumentPath,
+        licenseNumber,
+        licenseExpiryDate,
+        licenseFrontPath,
+        todayIso,
+      });
+      if (applyStepResult(res)) setStep(3);
+    } else if (step === 3) {
+      const res = validateStep3({
+        aadhaarNumber,
+        hasExistingAadhaar: Boolean(initialProfile?.aadhaarNumber),
+        aadhaarFrontPath,
+        panNumber,
+        panCardPath,
+      });
+      if (applyStepResult(res)) setStep(4);
+    } else if (step === 4) {
+      const res = validateStep4({
+        bankBeneficiaryName,
+        bankName,
+        bankAccountNumber,
+        confirmAccountNumber,
+        hasExistingBankAccount: Boolean(initialProfile?.bankAccountNumber),
+        bankIfsc,
+        bankChequeDocumentPath,
+      });
+      if (applyStepResult(res)) setStep(5);
+    }
   };
 
   const submitApplication = async () => {
@@ -263,8 +219,8 @@ export function ApplyScreen({ initialProfile, onComplete, onCancel }: ApplyScree
         emergencyContactPhone: emergencyContactPhone.trim(),
         emergencyContactRelation,
         vehicleType,
-        vehicleNumber: vehicleType !== 'bicycle' ? vehicleNumber.replace(/\s+/g, '').toUpperCase() : undefined,
-        licenseNumber: vehicleType !== 'bicycle' ? licenseNumber.replace(/[\s-]+/g, '').toUpperCase() : undefined,
+        vehicleNumber: vehicleType !== 'bicycle' ? normalizeVehicleNumber(vehicleNumber) : undefined,
+        licenseNumber: vehicleType !== 'bicycle' ? normalizeDlNumber(licenseNumber) : undefined,
         licenseExpiryDate: vehicleType !== 'bicycle' ? licenseExpiryDate.trim() : undefined,
         licenseFrontPath: vehicleType !== 'bicycle' ? (licenseFrontPath ?? undefined) : undefined,
         licenseBackPath: vehicleType !== 'bicycle' ? (licenseBackPath ?? undefined) : undefined,
@@ -419,15 +375,30 @@ export function ApplyScreen({ initialProfile, onComplete, onCancel }: ApplyScree
             label="Full Legal Name"
             placeholder="As printed on government ID"
             icon="person-outline"
+            maxLength={80}
             value={fullName}
-            onChangeText={setFullName}
+            error={errors.fullName}
+            onChangeText={(v) => {
+              setFullName(v);
+              clearError('fullName');
+            }}
           />
-          <Input
-            label="Date of Birth (YYYY-MM-DD)"
-            placeholder="1998-05-15"
-            icon="calendar-outline"
+          <DateField
+            label="Date of Birth"
+            placeholder="Select date of birth"
+            hint="Must be 18 years or older"
             value={dob}
-            onChangeText={setDob}
+            error={errors.dob}
+            minDate={minDob}
+            maxDate={maxDob}
+            defaultYear={new Date().getFullYear() - 25}
+            yearOrder="desc"
+            sheetTitle="Date of Birth"
+            sheetSubtitle="Must match your Aadhaar / PAN card (18+ years)"
+            onChange={(iso) => {
+              setDob(iso);
+              clearError('dob');
+            }}
           />
 
           <View style={{ gap: spacing.xs }}>
@@ -459,8 +430,13 @@ export function ApplyScreen({ initialProfile, onComplete, onCancel }: ApplyScree
             label="Current Residential Address"
             placeholder="House/Flat No., Street, Area, City, Pincode"
             icon="location-outline"
+            maxLength={250}
             value={currentAddress}
-            onChangeText={setCurrentAddress}
+            error={errors.currentAddress}
+            onChangeText={(v) => {
+              setCurrentAddress(v);
+              clearError('currentAddress');
+            }}
           />
 
           <Divider />
@@ -474,8 +450,13 @@ export function ApplyScreen({ initialProfile, onComplete, onCancel }: ApplyScree
             label="Emergency Contact Name"
             placeholder="Parent, Spouse, or Relative"
             icon="people-outline"
+            maxLength={80}
             value={emergencyContactName}
-            onChangeText={setEmergencyContactName}
+            error={errors.emergencyContactName}
+            onChangeText={(v) => {
+              setEmergencyContactName(v);
+              clearError('emergencyContactName');
+            }}
           />
 
           <View style={{ gap: spacing.xs }}>
@@ -511,7 +492,11 @@ export function ApplyScreen({ initialProfile, onComplete, onCancel }: ApplyScree
             keyboardType="phone-pad"
             maxLength={10}
             value={emergencyContactPhone}
-            onChangeText={setEmergencyContactPhone}
+            error={errors.emergencyContactPhone}
+            onChangeText={(v) => {
+              setEmergencyContactPhone(v);
+              clearError('emergencyContactPhone');
+            }}
           />
         </Card>
       )}
@@ -554,8 +539,13 @@ export function ApplyScreen({ initialProfile, onComplete, onCancel }: ApplyScree
                 placeholder="MH 12 AB 1234"
                 icon="car-outline"
                 autoCapitalize="characters"
+                maxLength={16}
                 value={vehicleNumber}
-                onChangeText={setVehicleNumber}
+                error={errors.vehicleNumber}
+                onChangeText={(v) => {
+                  setVehicleNumber(v);
+                  clearError('vehicleNumber');
+                }}
               />
 
               <DocumentPickerField
@@ -564,7 +554,11 @@ export function ApplyScreen({ initialProfile, onComplete, onCancel }: ApplyScree
                 docType="rc"
                 userId={userId}
                 currentPath={rcDocumentPath}
-                onUploaded={setRcDocumentPath}
+                error={errors.rcDocumentPath}
+                onUploaded={(path) => {
+                  setRcDocumentPath(path);
+                  clearError('rcDocumentPath');
+                }}
                 required
               />
 
@@ -576,15 +570,30 @@ export function ApplyScreen({ initialProfile, onComplete, onCancel }: ApplyScree
                 placeholder="e.g. DL-1420110012345"
                 icon="card-outline"
                 autoCapitalize="characters"
+                maxLength={22}
                 value={licenseNumber}
-                onChangeText={setLicenseNumber}
+                error={errors.licenseNumber}
+                onChangeText={(v) => {
+                  setLicenseNumber(v);
+                  clearError('licenseNumber');
+                }}
               />
-              <Input
-                label="Licence Expiry Date (YYYY-MM-DD)"
-                placeholder="2030-12-31"
-                icon="calendar-outline"
+              <DateField
+                label="Licence Expiry Date"
+                placeholder="Select licence expiry date"
+                hint="Must be valid beyond today"
                 value={licenseExpiryDate}
-                onChangeText={setLicenseExpiryDate}
+                error={errors.licenseExpiryDate}
+                minDate={minExpiry}
+                maxDate={maxExpiry}
+                defaultYear={new Date().getFullYear() + 5}
+                yearOrder="asc"
+                sheetTitle="Driving Licence Expiry"
+                sheetSubtitle="Choose the Valid Till date printed on your licence"
+                onChange={(iso) => {
+                  setLicenseExpiryDate(iso);
+                  clearError('licenseExpiryDate');
+                }}
               />
 
               <DocumentPickerField
@@ -593,7 +602,11 @@ export function ApplyScreen({ initialProfile, onComplete, onCancel }: ApplyScree
                 docType="license_front"
                 userId={userId}
                 currentPath={licenseFrontPath}
-                onUploaded={setLicenseFrontPath}
+                error={errors.licenseFrontPath}
+                onUploaded={(path) => {
+                  setLicenseFrontPath(path);
+                  clearError('licenseFrontPath');
+                }}
                 required
               />
 
@@ -633,9 +646,13 @@ export function ApplyScreen({ initialProfile, onComplete, onCancel }: ApplyScree
             placeholder={initialProfile?.aadhaarNumber ? `Leave blank to keep ${initialProfile.aadhaarNumber}` : '1234 5678 9012'}
             icon="finger-print-outline"
             keyboardType="number-pad"
-            maxLength={12}
+            maxLength={14}
             value={aadhaarNumber}
-            onChangeText={setAadhaarNumber}
+            error={errors.aadhaarNumber}
+            onChangeText={(v) => {
+              setAadhaarNumber(v);
+              clearError('aadhaarNumber');
+            }}
           />
 
           <DocumentPickerField
@@ -644,7 +661,11 @@ export function ApplyScreen({ initialProfile, onComplete, onCancel }: ApplyScree
             docType="aadhaar_front"
             userId={userId}
             currentPath={aadhaarFrontPath}
-            onUploaded={setAadhaarFrontPath}
+            error={errors.aadhaarFrontPath}
+            onUploaded={(path) => {
+              setAadhaarFrontPath(path);
+              clearError('aadhaarFrontPath');
+            }}
             required
           />
 
@@ -666,7 +687,11 @@ export function ApplyScreen({ initialProfile, onComplete, onCancel }: ApplyScree
             autoCapitalize="characters"
             maxLength={10}
             value={panNumber}
-            onChangeText={setPanNumber}
+            error={errors.panNumber}
+            onChangeText={(v) => {
+              setPanNumber(v);
+              clearError('panNumber');
+            }}
           />
 
           <DocumentPickerField
@@ -675,7 +700,11 @@ export function ApplyScreen({ initialProfile, onComplete, onCancel }: ApplyScree
             docType="pan"
             userId={userId}
             currentPath={panCardPath}
-            onUploaded={setPanCardPath}
+            error={errors.panCardPath}
+            onUploaded={(path) => {
+              setPanCardPath(path);
+              clearError('panCardPath');
+            }}
             required
           />
         </Card>
@@ -693,16 +722,26 @@ export function ApplyScreen({ initialProfile, onComplete, onCancel }: ApplyScree
             label="Account Holder Name"
             placeholder="As on bank records / passbook"
             icon="person-outline"
+            maxLength={120}
             value={bankBeneficiaryName}
-            onChangeText={setBankBeneficiaryName}
+            error={errors.bankBeneficiaryName}
+            onChangeText={(v) => {
+              setBankBeneficiaryName(v);
+              clearError('bankBeneficiaryName');
+            }}
           />
 
           <Input
             label="Bank Name"
             placeholder="e.g. HDFC Bank, SBI, ICICI"
             icon="business-outline"
+            maxLength={100}
             value={bankName}
-            onChangeText={setBankName}
+            error={errors.bankName}
+            onChangeText={(v) => {
+              setBankName(v);
+              clearError('bankName');
+            }}
           />
 
           <Input
@@ -710,9 +749,14 @@ export function ApplyScreen({ initialProfile, onComplete, onCancel }: ApplyScree
             placeholder={initialProfile?.bankAccountNumber ? `Leave blank to keep ${initialProfile.bankAccountNumber}` : '9 to 18 digits'}
             icon="card-outline"
             keyboardType="number-pad"
+            maxLength={18}
             secureTextEntry
             value={bankAccountNumber}
-            onChangeText={setBankAccountNumber}
+            error={errors.bankAccountNumber}
+            onChangeText={(v) => {
+              setBankAccountNumber(v);
+              clearError('bankAccountNumber');
+            }}
           />
 
           <Input
@@ -720,8 +764,13 @@ export function ApplyScreen({ initialProfile, onComplete, onCancel }: ApplyScree
             placeholder="Confirm bank account number"
             icon="card-outline"
             keyboardType="number-pad"
+            maxLength={18}
             value={confirmAccountNumber}
-            onChangeText={setConfirmAccountNumber}
+            error={errors.confirmAccountNumber}
+            onChangeText={(v) => {
+              setConfirmAccountNumber(v);
+              clearError('confirmAccountNumber');
+            }}
           />
 
           <Input
@@ -731,7 +780,11 @@ export function ApplyScreen({ initialProfile, onComplete, onCancel }: ApplyScree
             autoCapitalize="characters"
             maxLength={11}
             value={bankIfsc}
-            onChangeText={setBankIfsc}
+            error={errors.bankIfsc}
+            onChangeText={(v) => {
+              setBankIfsc(v);
+              clearError('bankIfsc');
+            }}
           />
 
           <DocumentPickerField
@@ -740,7 +793,11 @@ export function ApplyScreen({ initialProfile, onComplete, onCancel }: ApplyScree
             docType="cheque"
             userId={userId}
             currentPath={bankChequeDocumentPath}
-            onUploaded={setBankChequeDocumentPath}
+            error={errors.bankChequeDocumentPath}
+            onUploaded={(path) => {
+              setBankChequeDocumentPath(path);
+              clearError('bankChequeDocumentPath');
+            }}
             required
           />
         </Card>
@@ -759,7 +816,7 @@ export function ApplyScreen({ initialProfile, onComplete, onCancel }: ApplyScree
               </Pressable>
             </Row>
             <Text style={{ fontWeight: '600' }}>{fullName} ({gender.toUpperCase()})</Text>
-            <Text variant="caption" muted>DOB: {dob}</Text>
+            <Text variant="caption" muted>DOB: {formatDisplayDate(dob)}</Text>
             <Text variant="caption" muted>Emergency: {emergencyContactName} ({emergencyContactRelation}) - {emergencyContactPhone}</Text>
             <Text variant="caption" muted>Address: {currentAddress}</Text>
           </Card>
@@ -774,8 +831,8 @@ export function ApplyScreen({ initialProfile, onComplete, onCancel }: ApplyScree
             <Text style={{ fontWeight: '600', textTransform: 'capitalize' }}>Vehicle: {vehicleType}</Text>
             {vehicleType !== 'bicycle' ? (
               <>
-                <Text variant="caption" muted>Number: {vehicleNumber}</Text>
-                <Text variant="caption" muted>DL: {licenseNumber} (Exp: {licenseExpiryDate})</Text>
+                <Text variant="caption" muted>Number: {normalizeVehicleNumber(vehicleNumber)}</Text>
+                <Text variant="caption" muted>DL: {normalizeDlNumber(licenseNumber)} (Exp: {formatDisplayDate(licenseExpiryDate)})</Text>
               </>
             ) : null}
           </Card>
@@ -787,7 +844,9 @@ export function ApplyScreen({ initialProfile, onComplete, onCancel }: ApplyScree
                 <Text variant="caption" color={t.brandText} style={{ fontWeight: '700' }}>Edit</Text>
               </Pressable>
             </Row>
-            <Text variant="caption" muted>Aadhaar: •••• •••• {aadhaarNumber.slice(-4)}</Text>
+            <Text variant="caption" muted>
+              Aadhaar: {aadhaarNumber.trim() ? `•••• •••• ${aadhaarNumber.replace(/\s+/g, '').slice(-4)}` : (initialProfile?.aadhaarNumber ?? '—')}
+            </Text>
             <Text variant="caption" muted>PAN: {panNumber.toUpperCase()}</Text>
           </Card>
 
@@ -799,7 +858,9 @@ export function ApplyScreen({ initialProfile, onComplete, onCancel }: ApplyScree
               </Pressable>
             </Row>
             <Text style={{ fontWeight: '600' }}>{bankName}</Text>
-            <Text variant="caption" muted>Account: •••• •••• {bankAccountNumber.slice(-4)}</Text>
+            <Text variant="caption" muted>
+              Account: {bankAccountNumber.trim() ? `•••• •••• ${bankAccountNumber.trim().slice(-4)}` : (initialProfile?.bankAccountNumber ?? '—')}
+            </Text>
             <Text variant="caption" muted>IFSC: {bankIfsc.toUpperCase()} | Beneficiary: {bankBeneficiaryName}</Text>
           </Card>
 

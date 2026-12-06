@@ -14,7 +14,7 @@ export interface RiderApplyDto {
      * @maxLength 80
      */
   fullName: string;
-  /** @pattern ^\d{4}-\d{2}-\d{2}$ */
+  /** @pattern ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$ */
   dob: string;
   gender?: RiderApplyDtoGender;
   /**
@@ -42,13 +42,13 @@ export interface RiderApplyDto {
   vehicleNumber?: string;
   /** @pattern ^[A-Z]{2}[-0-9A-Z\s]{8,18}$ */
   licenseNumber?: string;
-  /** @pattern ^\d{4}-\d{2}-\d{2}$ */
+  /** @pattern ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$ */
   licenseExpiryDate?: string;
   licenseFrontPath?: string;
   licenseBackPath?: string;
   rcDocumentPath?: string;
   insurancePolicyNumber?: string;
-  /** @pattern ^\d{4}-\d{2}-\d{2}$ */
+  /** @pattern ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$ */
   insuranceExpiryDate?: string;
   /** @pattern ^\d{12}$ */
   aadhaarNumber?: string;

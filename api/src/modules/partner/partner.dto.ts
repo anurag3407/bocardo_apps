@@ -1,5 +1,6 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
+import { FutureIsoDate } from '../../common/http/schemas';
 import { MenuCategorySchema } from '../catalog/catalog.dto';
 import { DispatchStatusSchema, OrderLineSchema, OrderStatusSchema } from '../orders/orders.dto';
 
@@ -26,7 +27,7 @@ export class RestaurantApplyDto extends createZodDto(
     ownerEmail: z.email().optional(),
     // Regulatory compliance (FSSAI)
     fssaiLicense: z.string().trim().regex(FssaiRegex, 'FSSAI license must be exactly 14 digits'),
-    fssaiExpiryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'FSSAI expiry date must be YYYY-MM-DD'),
+    fssaiExpiryDate: FutureIsoDate('FSSAI expiry date'),
     fssaiDocumentPath: z.string().trim().min(3),
     // Business entity & Tax (PAN & GSTIN)
     legalEntityName: z.string().trim().min(2).max(120),
@@ -61,7 +62,7 @@ export class RestaurantResubmitDto extends createZodDto(
     ownerPhone: z.string().trim().min(10).max(15).optional(),
     ownerEmail: z.email().optional(),
     fssaiLicense: z.string().trim().regex(FssaiRegex, 'FSSAI license must be exactly 14 digits').optional(),
-    fssaiExpiryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'FSSAI expiry date must be YYYY-MM-DD').optional(),
+    fssaiExpiryDate: FutureIsoDate('FSSAI expiry date').optional(),
     fssaiDocumentPath: z.string().trim().min(3).optional(),
     legalEntityName: z.string().trim().min(2).max(120).optional(),
     panNumber: z.string().trim().toUpperCase().regex(PanRegex, 'Invalid PAN format').optional(),

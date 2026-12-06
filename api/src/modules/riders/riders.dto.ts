@@ -1,6 +1,6 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
-import { CursorQuery } from '../../common/http/schemas';
+import { CursorQuery, DobIsoDate, FutureIsoDate } from '../../common/http/schemas';
 import {
   DeliveryAddressSchema,
   DispatchStatusSchema,
@@ -16,7 +16,7 @@ export const DlRegex = /^[A-Z]{2}[-0-9A-Z\s]{8,18}$/i;
 export class RiderApplyDto extends createZodDto(
   z.object({
     fullName: z.string().trim().min(2).max(80),
-    dob: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'DOB must be YYYY-MM-DD'),
+    dob: DobIsoDate,
     gender: z.enum(['male', 'female', 'other']).optional(),
     currentAddress: z.string().trim().min(5).max(250),
     // Emergency contact
@@ -27,12 +27,12 @@ export class RiderApplyDto extends createZodDto(
     vehicleType: z.enum(['bicycle', 'scooter', 'motorcycle', 'ev']),
     vehicleNumber: z.string().trim().toUpperCase().regex(VehicleNumberRegex, 'Invalid vehicle number').optional(),
     licenseNumber: z.string().trim().toUpperCase().regex(DlRegex, 'Invalid driving licence number').optional(),
-    licenseExpiryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Expiry must be YYYY-MM-DD').optional(),
+    licenseExpiryDate: FutureIsoDate('Driving licence expiry date').optional(),
     licenseFrontPath: z.string().trim().optional(),
     licenseBackPath: z.string().trim().optional(),
     rcDocumentPath: z.string().trim().optional(),
     insurancePolicyNumber: z.string().trim().optional(),
-    insuranceExpiryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Expiry must be YYYY-MM-DD').optional(),
+    insuranceExpiryDate: FutureIsoDate('Insurance expiry date').optional(),
     // Identity verification
     aadhaarNumber: z.string().trim().regex(AadhaarRegex, 'Aadhaar must be 12 digits').optional(),
     aadhaarFrontPath: z.string().trim().optional(),
@@ -68,7 +68,7 @@ export class RiderApplyDto extends createZodDto(
 export class RiderResubmitDto extends createZodDto(
   z.object({
     fullName: z.string().trim().min(2).max(80).optional(),
-    dob: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'DOB must be YYYY-MM-DD').optional(),
+    dob: DobIsoDate.optional(),
     gender: z.enum(['male', 'female', 'other']).optional(),
     currentAddress: z.string().trim().min(5).max(250).optional(),
     emergencyContactName: z.string().trim().min(2).max(80).optional(),
@@ -77,12 +77,12 @@ export class RiderResubmitDto extends createZodDto(
     vehicleType: z.enum(['bicycle', 'scooter', 'motorcycle', 'ev']).optional(),
     vehicleNumber: z.string().trim().toUpperCase().regex(VehicleNumberRegex, 'Invalid vehicle number').optional(),
     licenseNumber: z.string().trim().toUpperCase().regex(DlRegex, 'Invalid driving licence number').optional(),
-    licenseExpiryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Expiry must be YYYY-MM-DD').optional(),
+    licenseExpiryDate: FutureIsoDate('Driving licence expiry date').optional(),
     licenseFrontPath: z.string().trim().optional(),
     licenseBackPath: z.string().trim().optional(),
     rcDocumentPath: z.string().trim().optional(),
     insurancePolicyNumber: z.string().trim().optional(),
-    insuranceExpiryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Expiry must be YYYY-MM-DD').optional(),
+    insuranceExpiryDate: FutureIsoDate('Insurance expiry date').optional(),
     aadhaarNumber: z.string().trim().regex(AadhaarRegex, 'Aadhaar must be 12 digits').optional(),
     aadhaarFrontPath: z.string().trim().optional(),
     aadhaarBackPath: z.string().trim().optional(),

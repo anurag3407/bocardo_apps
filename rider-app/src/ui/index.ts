@@ -4,6 +4,16 @@ export { Card } from './Card';
 export { Chip, Segmented, Toggle } from './Chip';
 export { DayBars, type DayBar } from './DayBars';
 export { Icon, IconBadge, IconButton, type IconName } from './Icon';
+export { DateField, type DateFieldProps } from './DateField';
+export {
+  addDaysIso,
+  calculateAgeYears,
+  daysInMonth,
+  formatDisplayDate,
+  isValidIsoDate,
+  subtractYearsIso,
+  todayIsoDate,
+} from './date-utils';
 export { Input } from './Input';
 export { Logo } from './Logo';
 export { Screen, ScreenTitle } from './Screen';

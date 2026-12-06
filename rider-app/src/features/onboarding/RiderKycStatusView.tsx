@@ -1,7 +1,7 @@
 import { Alert, View } from 'react-native';
 import type { RiderProfile } from '@/core/api/generated/model';
 import { signOut } from '@/core/auth/auth-actions';
-import { Badge, Button, Card, Divider, Icon, Logo, Row, Screen, spacing, Text, useTheme } from '@/ui';
+import { Badge, Button, Card, Divider, formatDisplayDate, Icon, Logo, Row, Screen, spacing, Text, useTheme } from '@/ui';
 
 interface RiderKycStatusViewProps {
   rider: RiderProfile;
@@ -121,7 +121,7 @@ export function RiderKycStatusView({ rider, onRefresh, onEdit }: RiderKycStatusV
           </Row>
           <Row justify="space-between">
             <Text muted>Date of Birth</Text>
-            <Text style={{ fontWeight: '600' }}>{rider.dob ? rider.dob.slice(0, 10) : '—'}</Text>
+            <Text style={{ fontWeight: '600' }}>{formatDisplayDate(rider.dob)}</Text>
           </Row>
           <Row justify="space-between">
             <Text muted>Emergency Contact</Text>
@@ -155,7 +155,7 @@ export function RiderKycStatusView({ rider, onRefresh, onEdit }: RiderKycStatusV
               </Row>
               <Row justify="space-between">
                 <Text muted>Licence Expiry</Text>
-                <Text style={{ fontWeight: '600' }}>{rider.licenseExpiryDate ? rider.licenseExpiryDate.slice(0, 10) : '—'}</Text>
+                <Text style={{ fontWeight: '600' }}>{formatDisplayDate(rider.licenseExpiryDate)}</Text>
               </Row>
             </>
           ) : null}

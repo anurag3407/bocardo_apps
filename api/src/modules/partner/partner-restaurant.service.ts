@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 import { AppError } from '../../common/errors/app-error';
+import { parseIsoDateOnly } from '../../common/http/schemas';
 import { DB, type Db } from '../../infra/database/database';
 import { RealtimePublisher, topics } from '../../infra/realtime/realtime-publisher';
 import { StorageService } from '../../infra/storage/storage.service';
@@ -103,7 +104,7 @@ export class PartnerRestaurantService {
           owner_phone: input.ownerPhone ?? input.phone,
           owner_email: input.ownerEmail ?? input.email ?? null,
           fssai_license: input.fssaiLicense,
-          fssai_expiry_date: new Date(input.fssaiExpiryDate),
+          fssai_expiry_date: parseIsoDateOnly(input.fssaiExpiryDate, 'FSSAI expiry date'),
           fssai_document_path: input.fssaiDocumentPath,
           legal_entity_name: input.legalEntityName,
           pan_number: input.panNumber,
@@ -202,7 +203,9 @@ export class PartnerRestaurantService {
         ...(input.ownerPhone !== undefined && { owner_phone: input.ownerPhone }),
         ...(input.ownerEmail !== undefined && { owner_email: input.ownerEmail ?? null }),
         ...(input.fssaiLicense !== undefined && { fssai_license: input.fssaiLicense }),
-        ...(input.fssaiExpiryDate !== undefined && { fssai_expiry_date: new Date(input.fssaiExpiryDate) }),
+        ...(input.fssaiExpiryDate !== undefined && {
+          fssai_expiry_date: parseIsoDateOnly(input.fssaiExpiryDate, 'FSSAI expiry date'),
+        }),
         ...(input.fssaiDocumentPath !== undefined && { fssai_document_path: input.fssaiDocumentPath }),
         ...(input.legalEntityName !== undefined && { legal_entity_name: input.legalEntityName }),
         ...(input.panNumber !== undefined && { pan_number: input.panNumber }),
