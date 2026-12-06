@@ -94,6 +94,7 @@ import type {
   SetAppConfigDto,
   SupportTicket,
   TicketPageDto,
+  UpdateCityDto,
   UpdateCouponDto,
   UpdateTicketDto,
   UpdateZoneDto,
@@ -2287,6 +2288,155 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
       > => {
       return useMutation(getAdminPlatformCreateCityMutationOptions(options), queryClient);
     }
+    export const getAdminPlatformUpdateCityUrl = (id: string,) => {
+
+
+
+
+  return `/admin/cities/${id}`
+}
+
+export const adminPlatformUpdateCity = async (id: string,
+    updateCityDto: UpdateCityDto, options?: Parameters<typeof httpClient>[1]): Promise<CityDto> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return httpClient<CityDto>(getAdminPlatformUpdateCityUrl(id),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(updateCityDto)
+  }
+);}
+
+
+
+
+
+export const getAdminPlatformUpdateCityMutationKey = () => ['adminPlatformUpdateCity'] as const;
+
+export const getAdminPlatformUpdateCityMutationOptions = <TError = ErrorType<CityDto>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof adminPlatformUpdateCity>>, TError,AdminPlatformUpdateCityMutationVariables, TContext>, request?: SecondParameter<typeof httpClient>}
+): UseMutationOptions<Awaited<ReturnType<typeof adminPlatformUpdateCity>>, TError,AdminPlatformUpdateCityMutationVariables, TContext> => {
+
+const mutationKey = getAdminPlatformUpdateCityMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof adminPlatformUpdateCity>>, AdminPlatformUpdateCityMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  adminPlatformUpdateCity(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AdminPlatformUpdateCityMutationResult = NonNullable<Awaited<ReturnType<typeof adminPlatformUpdateCity>>>
+    export type AdminPlatformUpdateCityMutationBody = BodyType<UpdateCityDto>
+    export type AdminPlatformUpdateCityMutationError = ErrorType<CityDto>
+    export type AdminPlatformUpdateCityMutationVariables = {id: string;data: BodyType<UpdateCityDto>}
+
+    export const useAdminPlatformUpdateCity = <TError = ErrorType<CityDto>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof adminPlatformUpdateCity>>, TError,AdminPlatformUpdateCityMutationVariables, TContext>, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof adminPlatformUpdateCity>>,
+        TError,
+        AdminPlatformUpdateCityMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAdminPlatformUpdateCityMutationOptions(options), queryClient);
+    }
+    export const getAdminPlatformDeleteCityUrl = (id: string,) => {
+
+
+
+
+  return `/admin/cities/${id}`
+}
+
+export const adminPlatformDeleteCity = async (id: string, options?: Parameters<typeof httpClient>[1]): Promise<void> => {
+
+  return httpClient<void>(getAdminPlatformDeleteCityUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getAdminPlatformDeleteCityMutationKey = () => ['adminPlatformDeleteCity'] as const;
+
+export const getAdminPlatformDeleteCityMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof adminPlatformDeleteCity>>, TError,AdminPlatformDeleteCityMutationVariables, TContext>, request?: SecondParameter<typeof httpClient>}
+): UseMutationOptions<Awaited<ReturnType<typeof adminPlatformDeleteCity>>, TError,AdminPlatformDeleteCityMutationVariables, TContext> => {
+
+const mutationKey = getAdminPlatformDeleteCityMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof adminPlatformDeleteCity>>, AdminPlatformDeleteCityMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  adminPlatformDeleteCity(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AdminPlatformDeleteCityMutationResult = NonNullable<Awaited<ReturnType<typeof adminPlatformDeleteCity>>>
+
+    export type AdminPlatformDeleteCityMutationError = ErrorType<unknown>
+    export type AdminPlatformDeleteCityMutationVariables = {id: string}
+
+    export const useAdminPlatformDeleteCity = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof adminPlatformDeleteCity>>, TError,AdminPlatformDeleteCityMutationVariables, TContext>, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof adminPlatformDeleteCity>>,
+        TError,
+        AdminPlatformDeleteCityMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAdminPlatformDeleteCityMutationOptions(options), queryClient);
+    }
     export const getAdminPlatformZonesUrl = (params?: AdminPlatformZonesParams,) => {
   const normalizedParams = new URLSearchParams();
 
@@ -2550,6 +2700,73 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
         TContext
       > => {
       return useMutation(getAdminPlatformUpdateZoneMutationOptions(options), queryClient);
+    }
+    export const getAdminPlatformDeleteZoneUrl = (id: string,) => {
+
+
+
+
+  return `/admin/zones/${id}`
+}
+
+export const adminPlatformDeleteZone = async (id: string, options?: Parameters<typeof httpClient>[1]): Promise<void> => {
+
+  return httpClient<void>(getAdminPlatformDeleteZoneUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getAdminPlatformDeleteZoneMutationKey = () => ['adminPlatformDeleteZone'] as const;
+
+export const getAdminPlatformDeleteZoneMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof adminPlatformDeleteZone>>, TError,AdminPlatformDeleteZoneMutationVariables, TContext>, request?: SecondParameter<typeof httpClient>}
+): UseMutationOptions<Awaited<ReturnType<typeof adminPlatformDeleteZone>>, TError,AdminPlatformDeleteZoneMutationVariables, TContext> => {
+
+const mutationKey = getAdminPlatformDeleteZoneMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof adminPlatformDeleteZone>>, AdminPlatformDeleteZoneMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  adminPlatformDeleteZone(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AdminPlatformDeleteZoneMutationResult = NonNullable<Awaited<ReturnType<typeof adminPlatformDeleteZone>>>
+
+    export type AdminPlatformDeleteZoneMutationError = ErrorType<unknown>
+    export type AdminPlatformDeleteZoneMutationVariables = {id: string}
+
+    export const useAdminPlatformDeleteZone = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof adminPlatformDeleteZone>>, TError,AdminPlatformDeleteZoneMutationVariables, TContext>, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof adminPlatformDeleteZone>>,
+        TError,
+        AdminPlatformDeleteZoneMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAdminPlatformDeleteZoneMutationOptions(options), queryClient);
     }
     export const getAdminPlatformCouponsUrl = () => {
 

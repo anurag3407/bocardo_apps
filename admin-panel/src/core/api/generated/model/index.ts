@@ -205,6 +205,7 @@ export * from './supportTicketStatus';
 export * from './ticketDto';
 export * from './ticketPageDto';
 export * from './timelineEntry';
+export * from './updateCityDto';
 export * from './updateCouponDto';
 export * from './updateCouponDtoDiscountType';
 export * from './updateProfileDto';

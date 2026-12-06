@@ -553,6 +553,13 @@ export class CreateCityDto extends createZodDto(
     timezone: z.string().default('Asia/Kolkata'),
   }),
 ) {}
+export class UpdateCityDto extends createZodDto(
+  z.object({
+    name: z.string().trim().min(2).max(60).optional(),
+    timezone: z.string().trim().min(1).max(60).optional(),
+    isActive: z.boolean().optional(),
+  }),
+) {}
 
 const ZoneFields = z.object({
   name: z.string().trim().min(2).max(60),

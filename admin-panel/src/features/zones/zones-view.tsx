@@ -1,15 +1,18 @@
 'use client';
 
-import { Plus } from 'lucide-react';
+import { Plus, Settings2, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Badge, Button, Card, ErrorNote, Input, Modal, PageHeader, RoleGate, Select } from '@/components/ui';
+import { Badge, Button, Card, ConfirmModal, ErrorNote, Input, Modal, PageHeader, RoleGate, Select } from '@/components/ui';
 import {
   adminPlatformCreateCity,
   adminPlatformCreateZone,
+  adminPlatformDeleteCity,
+  adminPlatformDeleteZone,
+  adminPlatformUpdateCity,
   adminPlatformUpdateZone,
   useAdminPlatformZones,
 } from '@/core/api/generated/admin/admin';
-import type { Zone } from '@/core/api/generated/model';
+import type { City, Zone } from '@/core/api/generated/model';
 import { useAccess } from '@/core/auth/use-access';
 import { useCityScope } from '@/features/common/city-picker';
 import { MapView } from '@/features/common/map-view';
@@ -21,12 +24,15 @@ const COLORS = ['#0596d1', '#15924f', '#7c3aed', '#e08a00', '#e03a45', '#0b1b26'
 /** Serviceability polygons + live pricing levers (surge, rain mode, fees). */
 export function ZonesView() {
   const { can } = useAccess();
-  const { cityId, picker, cities } = useCityScope();
+  const { cityId, select, picker, cities } = useCityScope();
   const zones = useAdminPlatformZones({ cityId });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = zones.data?.find((z) => z.id === selectedId) ?? null;
 
   const [cityModalOpen, setCityModalOpen] = useState(false);
+  const [manageCitiesOpen, setManageCitiesOpen] = useState(false);
+  const [deleteCityTarget, setDeleteCityTarget] = useState<City | null>(null);
+  const [deleteZoneTarget, setDeleteZoneTarget] = useState<Zone | null>(null);
   const [newCityName, setNewCityName] = useState('');
   const [newCityTz, setNewCityTz] = useState('Asia/Kolkata');
 
@@ -40,11 +46,17 @@ export function ZonesView() {
   }, [cityId, cities]);
 
   const createCity = useAction(adminPlatformCreateCity, { successMessage: 'City created' });
+  const updateCity = useAction(
+    (a: { id: string; body: Parameters<typeof adminPlatformUpdateCity>[1] }) => adminPlatformUpdateCity(a.id, a.body),
+    { successMessage: 'City updated' },
+  );
+  const deleteCity = useAction((id: string) => adminPlatformDeleteCity(id), { successMessage: 'City deleted' });
   const create = useAction(adminPlatformCreateZone, { successMessage: 'Zone created' });
   const update = useAction(
     (a: { id: string; body: Parameters<typeof adminPlatformUpdateZone>[1] }) => adminPlatformUpdateZone(a.id, a.body),
     { successMessage: 'Zone updated' },
   );
+  const deleteZone = useAction((id: string) => adminPlatformDeleteZone(id), { successMessage: 'Zone deleted' });
 
   const polygons = useMemo(
     () => (zones.data ?? []).map((z, i) => ({ id: z.id, coordinates: z.boundary.coordinates, color: COLORS[i % COLORS.length] })),
@@ -71,9 +83,14 @@ export function ZonesView() {
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {can('cities.manage') ? (
-              <Button variant="secondary" onClick={() => setCityModalOpen(true)}>
-                <Plus className="size-4" /> Add city
-              </Button>
+              <>
+                <Button variant="secondary" onClick={() => setCityModalOpen(true)}>
+                  <Plus className="size-4" /> Add city
+                </Button>
+                <Button variant="ghost" onClick={() => setManageCitiesOpen(true)} disabled={!cities.length}>
+                  <Settings2 className="size-4" /> Manage cities
+                </Button>
+              </>
             ) : null}
             {picker}
           </div>
@@ -103,7 +120,15 @@ export function ZonesView() {
               <p className="mt-1 text-xs text-muted">
                 Delivery {formatPaise(z.deliveryBaseFeePaise)} up to {z.deliveryBaseKm} km + {formatPaise(z.deliveryPerKmPaise)}/km · platform {formatPaise(z.platformFeePaise)}
               </p>
-              {selected?.id === z.id ? <ZoneEditor zone={z} saving={update.isPending} onSave={(body) => update.mutate({ id: z.id, body })} /> : null}
+              {selected?.id === z.id ? (
+                <ZoneEditor
+                  zone={z}
+                  saving={update.isPending}
+                  canDelete={can('zones.manage')}
+                  onSave={(body) => update.mutate({ id: z.id, body })}
+                  onDelete={() => setDeleteZoneTarget(z)}
+                />
+              ) : null}
             </Card>
           ))}
         </div>
@@ -192,11 +217,107 @@ export function ZonesView() {
           <Input label="Timezone" value={newCityTz} onChange={(e) => setNewCityTz(e.target.value)} />
         </div>
       </Modal>
+      <Modal
+        open={manageCitiesOpen}
+        onClose={() => setManageCitiesOpen(false)}
+        title="Manage cities"
+        subtitle="Pause a city to stop serviceability, or delete unused cities that have no restaurants, riders, or orders."
+        size="md"
+        footer={
+          <Button variant="ghost" onClick={() => setManageCitiesOpen(false)}>
+            Done
+          </Button>
+        }
+      >
+        <div className="flex flex-col gap-2">
+          {cities.map((c) => (
+            <div key={c.id} className="flex items-center justify-between gap-3 rounded-xl border border-border px-3 py-2.5">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="truncate font-semibold text-text">{c.name}</span>
+                  <Badge tone={c.isActive ? 'success' : 'danger'}>{c.isActive ? 'Active' : 'Paused'}</Badge>
+                </div>
+                <div className="text-xs text-muted">{c.timezone}</div>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <Button
+                  className="h-8 px-2.5 text-xs"
+                  variant="secondary"
+                  loading={updateCity.isPending && updateCity.variables?.id === c.id}
+                  onClick={() => updateCity.mutate({ id: c.id, body: { isActive: !c.isActive } })}
+                >
+                  {c.isActive ? 'Pause' : 'Activate'}
+                </Button>
+                <Button
+                  className="h-8 px-2.5 text-xs"
+                  variant="danger"
+                  onClick={() => setDeleteCityTarget(c)}
+                  aria-label={`Delete ${c.name}`}
+                >
+                  <Trash2 className="size-3.5" />
+                </Button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </Modal>
+
+      <ConfirmModal
+        open={!!deleteCityTarget}
+        onClose={() => setDeleteCityTarget(null)}
+        title={`Delete ${deleteCityTarget?.name ?? 'city'}?`}
+        message="This permanently removes the city and any empty zones inside it. Cities with restaurants, riders, or orders cannot be deleted."
+        confirmLabel="Delete city"
+        variant="danger"
+        loading={deleteCity.isPending}
+        onConfirm={() => {
+          if (!deleteCityTarget) return;
+          const target = deleteCityTarget;
+          deleteCity.mutate(target.id, {
+            onSuccess: () => {
+              if (cityId === target.id) select('');
+              setDeleteCityTarget(null);
+            },
+          });
+        }}
+      />
+
+      <ConfirmModal
+        open={!!deleteZoneTarget}
+        onClose={() => setDeleteZoneTarget(null)}
+        title={`Delete ${deleteZoneTarget?.name ?? 'zone'}?`}
+        message="This permanently removes the zone polygon. Zones referenced by restaurants or orders cannot be deleted."
+        confirmLabel="Delete zone"
+        variant="danger"
+        loading={deleteZone.isPending}
+        onConfirm={() => {
+          if (!deleteZoneTarget) return;
+          const target = deleteZoneTarget;
+          deleteZone.mutate(target.id, {
+            onSuccess: () => {
+              if (selectedId === target.id) setSelectedId(null);
+              setDeleteZoneTarget(null);
+            },
+          });
+        }}
+      />
     </RoleGate>
   );
 }
 
-function ZoneEditor({ zone, saving, onSave }: { zone: Zone; saving: boolean; onSave: (body: Parameters<typeof adminPlatformUpdateZone>[1]) => void }) {
+function ZoneEditor({
+  zone,
+  saving,
+  canDelete,
+  onSave,
+  onDelete,
+}: {
+  zone: Zone;
+  saving: boolean;
+  canDelete: boolean;
+  onSave: (body: Parameters<typeof adminPlatformUpdateZone>[1]) => void;
+  onDelete: () => void;
+}) {
   const [f, setF] = useState({
     name: zone.name,
     surge: String(zone.surgeMultiplier),
@@ -224,26 +345,33 @@ function ZoneEditor({ zone, saving, onSave }: { zone: Zone; saving: boolean; onS
       <Input label="Platform fee ₹" type="number" value={f.platform} onChange={set('platform')} />
       <Input label="Free delivery above ₹" type="number" value={f.freeAbove} onChange={set('freeAbove')} placeholder="none" />
       <Select label="Zone" value={f.active} onChange={set('active')} options={[{ value: 'on', label: 'Active' }, { value: 'off', label: 'Paused' }]} />
-      <Button
-        className="col-span-2"
-        loading={saving}
-        disabled={f.name.trim().length < 2}
-        onClick={() =>
-          onSave({
-            name: f.name.trim(),
-            surgeMultiplier: Number(f.surge),
-            rainMode: f.rain === 'on',
-            isActive: f.active === 'on',
-            deliveryBaseFeePaise: paise(f.base),
-            deliveryBaseKm: Number(f.baseKm),
-            deliveryPerKmPaise: paise(f.perKm),
-            platformFeePaise: paise(f.platform),
-            freeDeliveryAbovePaise: f.freeAbove ? paise(f.freeAbove) : null,
-          })
-        }
-      >
-        Save pricing
-      </Button>
+      <div className="col-span-2 flex gap-2">
+        <Button
+          className="flex-1"
+          loading={saving}
+          disabled={f.name.trim().length < 2}
+          onClick={() =>
+            onSave({
+              name: f.name.trim(),
+              surgeMultiplier: Number(f.surge),
+              rainMode: f.rain === 'on',
+              isActive: f.active === 'on',
+              deliveryBaseFeePaise: paise(f.base),
+              deliveryBaseKm: Number(f.baseKm),
+              deliveryPerKmPaise: paise(f.perKm),
+              platformFeePaise: paise(f.platform),
+              freeDeliveryAbovePaise: f.freeAbove ? paise(f.freeAbove) : null,
+            })
+          }
+        >
+          Save pricing
+        </Button>
+        {canDelete ? (
+          <Button type="button" variant="danger" onClick={onDelete} aria-label={`Delete ${zone.name}`}>
+            <Trash2 className="size-4" />
+          </Button>
+        ) : null}
+      </div>
     </div>
   );
 }

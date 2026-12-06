@@ -1,7 +1,9 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  HttpCode,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -35,6 +37,7 @@ import {
   RunPayoutsResultDto,
   SetAppConfigDto,
   TicketsQueryDto,
+  UpdateCityDto,
   UpdateCouponDto,
   UpdateTicketDto,
   UpdateZoneDto,
@@ -77,6 +80,24 @@ export class AdminPlatformController {
     return this.geo.createCity(user.id, body);
   }
 
+  @Can('cities.manage')
+  @Patch('cities/:id')
+  @ZodResponse({ type: CityDto })
+  updateCity(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: UpdateCityDto,
+  ) {
+    return this.geo.updateCity(id, user.id, body);
+  }
+
+  @Can('cities.manage')
+  @Delete('cities/:id')
+  @HttpCode(204)
+  async deleteCity(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    await this.geo.deleteCity(id, user.id);
+  }
+
   @Can('zones.view')
   @Get('zones')
   @ZodResponse({ type: ZoneListDto })
@@ -100,6 +121,13 @@ export class AdminPlatformController {
     @Body() body: UpdateZoneDto,
   ) {
     return this.geo.updateZone(id, user.id, body);
+  }
+
+  @Can('zones.manage')
+  @Delete('zones/:id')
+  @HttpCode(204)
+  async deleteZone(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    await this.geo.deleteZone(id, user.id);
   }
 
   // ── Coupons ────────────────────────────────────────────────────────────

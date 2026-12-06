@@ -39,5 +39,5 @@ export function useCityScope() {
       options={[{ value: '', label: 'All cities' }, ...(cities.data ?? []).map((c) => ({ value: c.id, label: c.name }))]}
     />
   );
-  return { cityId: cityId || undefined, picker, cities: cities.data ?? [] };
+  return { cityId: cityId || undefined, select, picker, cities: cities.data ?? [] };
 }

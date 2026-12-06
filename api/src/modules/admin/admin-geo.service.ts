@@ -3,7 +3,13 @@ import { sql } from 'kysely';
 import { AppError } from '../../common/errors/app-error';
 import { DB, type Db } from '../../infra/database/database';
 import { AuditService } from '../../platform/audit/audit.service';
-import type { CreateCityDto, CreateZoneDto, UpdateZoneDto, ZoneDto } from './admin.dto';
+import type {
+  CreateCityDto,
+  CreateZoneDto,
+  UpdateCityDto,
+  UpdateZoneDto,
+  ZoneDto,
+} from './admin.dto';
 
 @Injectable()
 export class AdminGeoService {
@@ -36,6 +42,67 @@ export class AdminGeoService {
       after: input,
     });
     return { id: c.id, name: c.name, timezone: c.timezone, isActive: c.is_active };
+  }
+
+  async updateCity(id: string, actorId: string, input: UpdateCityDto) {
+    const before = await this.db
+      .selectFrom('cities')
+      .selectAll()
+      .where('id', '=', id)
+      .executeTakeFirst();
+    if (!before) throw AppError.notFound('City');
+    const c = await this.db
+      .updateTable('cities')
+      .set({
+        ...(input.name !== undefined && { name: input.name }),
+        ...(input.timezone !== undefined && { timezone: input.timezone }),
+        ...(input.isActive !== undefined && { is_active: input.isActive }),
+      })
+      .where('id', '=', id)
+      .returningAll()
+      .executeTakeFirstOrThrow();
+    await this.audit.record(this.db, {
+      actorId,
+      action: 'city.update',
+      entityType: 'city',
+      entityId: id,
+      before: { name: before.name, timezone: before.timezone, isActive: before.is_active },
+      after: input,
+    });
+    return { id: c.id, name: c.name, timezone: c.timezone, isActive: c.is_active };
+  }
+
+  async deleteCity(id: string, actorId: string): Promise<void> {
+    await this.db.transaction().execute(async (tx) => {
+      const city = await tx
+        .selectFrom('cities')
+        .selectAll()
+        .where('id', '=', id)
+        .executeTakeFirst();
+      if (!city) throw AppError.notFound('City');
+
+      const [restaurant, rider, order] = await Promise.all([
+        tx.selectFrom('restaurants').select('id').where('city_id', '=', id).limit(1).executeTakeFirst(),
+        tx.selectFrom('riders').select('id').where('city_id', '=', id).limit(1).executeTakeFirst(),
+        tx.selectFrom('orders').select('id').where('city_id', '=', id).limit(1).executeTakeFirst(),
+      ]);
+      if (restaurant || rider || order) {
+        throw AppError.conflict(
+          'CITY_IN_USE',
+          'Cannot delete a city that has restaurants, riders, or orders. Pause it instead.',
+        );
+      }
+
+      await tx.deleteFrom('zones').where('city_id', '=', id).execute();
+      await tx.deleteFrom('cities').where('id', '=', id).execute();
+      await this.audit.record(tx, {
+        actorId,
+        action: 'city.delete',
+        entityType: 'city',
+        entityId: id,
+        before: { name: city.name, timezone: city.timezone, isActive: city.is_active },
+      });
+    });
   }
 
   async zones(cityId?: string): Promise<ZoneDto[]> {
@@ -128,6 +195,37 @@ export class AdminGeoService {
       after: { ...input, boundary: input.boundary ? 'changed' : undefined },
     });
     return this.zone(id);
+  }
+
+  async deleteZone(id: string, actorId: string): Promise<void> {
+    await this.db.transaction().execute(async (tx) => {
+      const zone = await tx
+        .selectFrom('zones')
+        .select(['id', 'city_id', 'name', 'is_active'])
+        .where('id', '=', id)
+        .executeTakeFirst();
+      if (!zone) throw AppError.notFound('Zone');
+
+      const [restaurant, order] = await Promise.all([
+        tx.selectFrom('restaurants').select('id').where('zone_id', '=', id).limit(1).executeTakeFirst(),
+        tx.selectFrom('orders').select('id').where('zone_id', '=', id).limit(1).executeTakeFirst(),
+      ]);
+      if (restaurant || order) {
+        throw AppError.conflict(
+          'ZONE_IN_USE',
+          'Cannot delete a zone that has restaurants or orders. Pause it instead.',
+        );
+      }
+
+      await tx.deleteFrom('zones').where('id', '=', id).execute();
+      await this.audit.record(tx, {
+        actorId,
+        action: 'zone.delete',
+        entityType: 'zone',
+        entityId: id,
+        before: { cityId: zone.city_id, name: zone.name, isActive: zone.is_active },
+      });
+    });
   }
 
   private async zone(id: string) {
