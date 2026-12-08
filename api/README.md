@@ -38,3 +38,11 @@ test/            e2e
 Conventions: controllers stay thin; services hold logic; pure rules live in `domain/` files with
 unit tests; anything with side effects goes through the outbox; every error is an `AppError` with a
 stable `code` the apps switch on.
+
+## Documentation
+
+- Enterprise suite: [backend development](../docs/06-backend-development.md) ·
+  [API contract (126 paths)](../docs/04-api-contract.md) · [data model (34 tables)](../docs/05-data-model.md) ·
+  [security](../docs/09-security-compliance.md) · [testing](../docs/10-testing-qa.md)
+- Deep dives: [architecture](../docs/architecture.md) · [order state machine](../docs/order-state-machine.md) ·
+  [edge cases](../docs/edge-cases.md) · [runbook](../docs/runbook.md) · [onboarding](../docs/02-onboarding-local-development.md)

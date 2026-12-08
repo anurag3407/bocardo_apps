@@ -22,3 +22,9 @@ pnpm build
 
 `src/proxy.ts` (Next 16's middleware) keeps non-admins out; the API enforces the same roles on every
 call, and every admin mutation is written to the audit log. `pnpm gen:api` regenerates the client.
+
+## Documentation
+
+[Admin console guide](../docs/08-admin-console.md) (route/feature map, two-layer RBAC, deploy) ·
+[API contract — admin endpoints](../docs/04-api-contract.md) · [security & RBAC](../docs/09-security-compliance.md) ·
+[operations](../docs/13-observability-operations.md)

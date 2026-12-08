@@ -74,3 +74,13 @@ cd admin-panel && pnpm build
 
 Read [docs/architecture.md](docs/architecture.md) first. Production deploys (push-to-deploy on a VPS,
 blue-green, zero downtime): [docs/deployment-vps.md](docs/deployment-vps.md).
+
+## Documentation
+
+Full enterprise SDLC documentation lives in [`docs/`](docs/README.md): product/requirements,
+onboarding & local setup, system architecture, API contract (126 paths), data model (34 tables),
+per-component development guides (backend, mobile apps, admin console), security & compliance,
+testing/QA, DevOps & environments, release management, observability/operations, coding standards,
+troubleshooting, a glossary, and ADRs — plus the deep dives on architecture, the order state
+machine, edge cases, VPS deployment, runbook, telemetry, and APK size. New engineers: start at
+[`docs/README.md`](docs/README.md).
