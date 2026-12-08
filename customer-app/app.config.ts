@@ -16,7 +16,7 @@ export default ({ config }: ConfigContext): ExpoConfig =>
     ...config,
   name: 'Bocardo',
   slug: 'bocardo-customer',
-  version: '0.0.12',
+  version: '0.0.13',
   orientation: 'portrait',
   icon: './assets/images/icon.png',
   scheme: 'bocardo-customer',
@@ -115,7 +115,7 @@ export default ({ config }: ConfigContext): ExpoConfig =>
   android: {
     package: 'app.bocardo.customer',
     config: { googleMaps: { apiKey: process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY ?? '' } },
-    versionCode: 12,
+    versionCode: 13,
     ...(existsSync(androidFirebase) ? { googleServicesFile: androidFirebase } : {}),
     // keeps the Supabase session (SQLite) out of adb / cloud backups
     allowBackup: false,
