@@ -239,9 +239,10 @@ export class OtpService {
     let { tokenRes, tokenBody } = await grantSession();
 
     // Only update password for an existing account whose stored password isn't aligned yet
-    // (legacy account / unconfirmed phone). Avoiding PUT /admin/users on normal logins keeps
-    // active sessions across Partner, Rider, and Customer apps valid.
-    if ((!tokenRes.ok || !tokenBody?.access_token || !tokenBody.refresh_token) && userId) {
+    // (legacy account / unconfirmed phone, which GoTrue rejects with 400). Avoiding PUT
+    // /admin/users on normal logins or transient 5xx/429 failures keeps active sessions
+    // across Partner, Rider, and Customer apps valid.
+    if (tokenRes.status === 400 && userId) {
       const updateRes = await fetch(`${this.env.SUPABASE_URL}/auth/v1/admin/users/${userId}`, {
         method: 'PUT',
         headers: adminHeaders,

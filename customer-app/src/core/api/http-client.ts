@@ -1,22 +1,28 @@
+import {
+  isOptionalAuthPath,
+  isPermanentRefreshError,
+  isPublicNoAuthPath,
+} from '../auth/auth-policy';
 import { supabase } from '../auth/supabase';
 import { env } from '../config/env';
+import { readPersistedSession } from '../storage/kv';
 import { ApiError } from './api-error';
 
 const TIMEOUT_MS = 15_000;
 
-async function authHeader(): Promise<Record<string, string>> {
-  const { data } = await supabase.auth.getSession();
-  return data.session ? { Authorization: `Bearer ${data.session.access_token}` } : {};
-}
-
-async function send(url: string, init: RequestInit): Promise<Response> {
+async function send(url: string, init: RequestInit, token: string | undefined): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   init.signal?.addEventListener('abort', () => controller.abort());
   try {
     return await fetch(`${env.apiUrl}${url}`, {
       ...init,
-      headers: { Accept: 'application/json', ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...(await authHeader()), ...init.headers },
+      headers: {
+        Accept: 'application/json',
+        ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...init.headers,
+      },
       signal: controller.signal,
     });
   } catch (err) {
@@ -42,23 +48,24 @@ async function refreshSessionOnce(failedToken: string | undefined): Promise<stri
   refreshInFlight = (async () => {
     try {
       const { data: current } = await supabase.auth.getSession();
-      if (current.session?.access_token && current.session.access_token !== failedToken) {
+      if (
+        current.session?.access_token &&
+        (!failedToken || current.session.access_token !== failedToken)
+      ) {
         return current.session.access_token;
       }
       const { data, error } = await supabase.auth.refreshSession();
-      if (error || !data.session?.access_token) {
-        const msg = error?.message?.toLowerCase() ?? '';
-        if (
-          msg.includes('refresh token') ||
-          msg.includes('invalid') ||
-          error?.status === 400 ||
-          error?.status === 401
-        ) {
-          await supabase.auth.signOut({ scope: 'local' }).catch(() => undefined);
-        }
-        return null;
+      if (data.session?.access_token) {
+        return data.session.access_token;
       }
-      return data.session.access_token;
+      // Only force local sign-out if the API already rejected failedToken AND GoTrue
+      // returned a permanent token-revoked error (e.g. clock skew where proactive-preserve
+      // kept an expired-on-server session). Transient/network/missing-session errors
+      // must never destroy a persisted session.
+      if (failedToken && isPermanentRefreshError(error)) {
+        await supabase.auth.signOut({ scope: 'local' }).catch(() => undefined);
+      }
+      return null;
     } catch {
       return null;
     } finally {
@@ -68,13 +75,43 @@ async function refreshSessionOnce(failedToken: string | undefined): Promise<stri
   return refreshInFlight;
 }
 
+async function resolveAuthToken(url: string): Promise<string | undefined> {
+  if (isPublicNoAuthPath(url)) return undefined;
+
+  const { data } = await supabase.auth.getSession();
+  if (data.session?.access_token) return data.session.access_token;
+
+  const persisted = await readPersistedSession();
+  if (!persisted) return undefined;
+
+  // A session is persisted locally, so getSession() failed refresh transiently (or hit cooldown).
+  const fresh = await refreshSessionOnce(undefined);
+  if (fresh) return fresh;
+
+  if (!(await readPersistedSession())) return undefined;
+  if (isOptionalAuthPath(url)) return undefined;
+
+  throw new ApiError(
+    0,
+    'NETWORK_ERROR',
+    'Unable to refresh your session. Check your internet connection and try again.',
+  );
+}
+
 export async function httpClient<T>(url: string, init: RequestInit = {}): Promise<T> {
-  const { data: before } = await supabase.auth.getSession();
-  const usedToken = before.session?.access_token;
-  let res = await send(url, init);
+  const usedToken = await resolveAuthToken(url);
+  let res = await send(url, init, usedToken);
   if (res.status === 401 && usedToken) {
     const freshToken = await refreshSessionOnce(usedToken);
-    if (freshToken) res = await send(url, init);
+    if (freshToken) {
+      res = await send(url, init, freshToken);
+    } else if (await readPersistedSession()) {
+      throw new ApiError(
+        0,
+        'NETWORK_ERROR',
+        'Unable to refresh your session. Check your internet connection and try again.',
+      );
+    }
   }
   const text = await res.text();
   let body: any;

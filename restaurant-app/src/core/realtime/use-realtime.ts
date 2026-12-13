@@ -34,30 +34,51 @@ export function useRealtime(topic: string | null | undefined, onMessage: Handler
     let cancelled = false;
     let channel: ReturnType<typeof supabase.channel> | null = null;
     let currentToken: string | null = null;
+    let subscribing = false;
+
+    const subscribeWithToken = async (token: string) => {
+      if (cancelled || channel || subscribing) return;
+      subscribing = true;
+      currentToken = token;
+      try {
+        await supabase.realtime.setAuth(token);
+        if (cancelled) return;
+        channel = supabase
+          .channel(topic, { config: { private: true } })
+          .on('broadcast', { event: '*' }, (msg) => handler.current(msg.event, (msg.payload ?? {}) as Record<string, unknown>))
+          .subscribe((status) => {
+            if (cancelled) return;
+            const up = status === 'SUBSCRIBED';
+            setConnected(up);
+            if (up) onSubscribed.current?.();
+          });
+        if (currentToken && currentToken !== token) {
+          await supabase.realtime.setAuth(currentToken);
+        }
+      } finally {
+        subscribing = false;
+      }
+    };
 
     const { data: authSub } = supabase.auth.onAuthStateChange((_event, session) => {
       const nextToken = session?.access_token ?? null;
-      if (nextToken && nextToken !== currentToken) {
+      if (!nextToken) return;
+      if (!channel && !subscribing) {
+        void subscribeWithToken(nextToken);
+      } else if (nextToken !== currentToken) {
         currentToken = nextToken;
         void supabase.realtime.setAuth(nextToken);
       }
     });
 
-    (async () => {
-      const { data } = await supabase.auth.getSession();
-      if (cancelled || !data.session) return;
-      currentToken = data.session.access_token;
-      await supabase.realtime.setAuth(data.session.access_token);
-      channel = supabase
-        .channel(topic, { config: { private: true } })
-        .on('broadcast', { event: '*' }, (msg) => handler.current(msg.event, (msg.payload ?? {}) as Record<string, unknown>))
-        .subscribe((status) => {
-          if (cancelled) return;
-          const up = status === 'SUBSCRIBED';
-          setConnected(up);
-          if (up) onSubscribed.current?.();
-        });
-    })();
+    void supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        if (!cancelled && data.session?.access_token) {
+          void subscribeWithToken(data.session.access_token);
+        }
+      })
+      .catch(() => undefined);
 
     return () => {
       cancelled = true;

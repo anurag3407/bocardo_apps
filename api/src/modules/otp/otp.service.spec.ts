@@ -158,6 +158,27 @@ describe('OtpService.exchangeFirebasePhone', () => {
     );
   });
 
+  it('does not overwrite password or revoke other app sessions when token grant fails with 5xx', async () => {
+    (getAuth as jest.Mock).mockReturnValue({
+      verifyIdToken: jest.fn().mockResolvedValue({ uid: 'u1', phone_number: '+919876543210', firebase: { sign_in_provider: 'phone' } }),
+    });
+    const fetchMock = jest.fn().mockResolvedValueOnce({
+      ok: false,
+      status: 503,
+      json: async () => ({ msg: 'upstream unavailable' }),
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const { svc } = makeService({ existingUserId: 'supa-existing' });
+    await expect(
+      svc.exchangeFirebasePhone({ idToken: 'ok-token-12345', ip: '1.2.3.4' }),
+    ).rejects.toThrow('supabase session grant failed');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'https://example.supabase.co/auth/v1/token?grant_type=password',
+    );
+  });
+
   it('omits Authorization Bearer header when using new sb_secret_ key', async () => {
     (getAuth as jest.Mock).mockReturnValue({
       verifyIdToken: jest.fn().mockResolvedValue({ uid: 'u1', phone_number: '+919876543210', firebase: { sign_in_provider: 'phone' } }),

@@ -3,6 +3,7 @@ import { httpClient } from '../api/http-client';
 import { limitedUseAppCheckToken } from '../security/app-check';
 import { unregisterPush } from '../notifications/push';
 import { clearLocationQueue } from '../location/background-tracking';
+import { queryClient } from '../query/query-client';
 import { supabase } from './supabase';
 import { resetUser, track } from '@/core/telemetry';
 
@@ -110,7 +111,8 @@ export async function signOut() {
   track('signed_out');
   resetUser();
   pendingConfirmation = null;
+  queryClient.clear();
   await clearLocationQueue().catch(() => undefined);
   await unregisterPush();
-  await Promise.allSettled([supabase.auth.signOut(), firebaseSignOut(getAuth())]);
+  await Promise.allSettled([supabase.auth.signOut({ scope: 'local' }), firebaseSignOut(getAuth())]);
 }

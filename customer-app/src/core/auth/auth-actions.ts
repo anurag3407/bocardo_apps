@@ -4,6 +4,7 @@ import { limitedUseAppCheckToken } from '../security/app-check';
 import { unregisterPush } from '../notifications/push';
 import { useCart } from '@/features/cart/cart-store';
 import { useDeliveryLocation } from '@/features/location/delivery-location-store';
+import { queryClient } from '../query/query-client';
 import { supabase } from './supabase';
 import { resetUser, track } from '@/core/telemetry';
 
@@ -114,6 +115,7 @@ export async function signOut() {
   // A shared device must not leak the previous customer's cart or address.
   useCart.getState().clear();
   useDeliveryLocation.setState({ location: null });
+  queryClient.clear();
   await unregisterPush();
-  await Promise.allSettled([supabase.auth.signOut(), firebaseSignOut(getAuth())]);
+  await Promise.allSettled([supabase.auth.signOut({ scope: 'local' }), firebaseSignOut(getAuth())]);
 }

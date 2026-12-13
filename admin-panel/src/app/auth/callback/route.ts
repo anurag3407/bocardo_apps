@@ -47,7 +47,7 @@ export async function GET(request: NextRequest) {
   } else {
     const { data } = await supabase.auth.getClaims();
     if (!isAdmin(data?.claims as AdminClaims | undefined)) {
-      await supabase.auth.signOut();
+      await supabase.auth.signOut({ scope: 'local' });
       target = toLogin('not_admin');
     }
   }

@@ -4,7 +4,7 @@ import * as TaskManager from 'expo-task-manager';
 import { isApiError } from '../api/api-error';
 import { httpClient } from '../api/http-client';
 import { supabase } from '../auth/supabase';
-import { kv } from '../storage/kv';
+import { kv, readPersistedSession } from '../storage/kv';
 
 /**
  * Background GPS for riders. Runs as an Android foreground service / iOS background
@@ -78,7 +78,8 @@ export async function uploadPoints(points: Point[]) {
       buffer.splice(0, buffer.length);
       await kv.removeItem(QUEUE_KEY).catch(() => undefined);
       const { data } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
-      if (err.status === 409 || err.status === 403 || !data.session) {
+      const persisted = data.session ?? (await readPersistedSession().catch(() => null));
+      if (err.status === 409 || err.status === 403 || !persisted) {
         await stopTracking().catch(() => undefined);
       }
       return;
