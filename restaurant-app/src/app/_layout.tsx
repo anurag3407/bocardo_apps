@@ -11,6 +11,7 @@ import { queryClient } from '@/core/query/query-client';
 import { ForceUpdateGate } from '@/features/shell/ForceUpdateGate';
 import { SignedInEffects } from '@/features/shell/SignedInEffects';
 import { CallLayer } from '@/features/calls/CallLayer';
+import { OrderAlarmLayer } from '@/features/orders/OrderAlarmLayer';
 
 initTelemetry();
 SplashScreen.preventAutoHideAsync();
@@ -38,6 +39,7 @@ function RootLayout() {
         <TelemetryEffects />
         <ForceUpdateGate>
           {signedIn ? <SignedInEffects /> : null}
+          {signedIn && isPartner ? <OrderAlarmLayer /> : null}
           {signedIn ? <CallLayer /> : null}
           <Stack
             screenOptions={{

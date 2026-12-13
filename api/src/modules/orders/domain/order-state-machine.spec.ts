@@ -29,6 +29,10 @@ describe('order state machine', () => {
     expect(canTransition('PICKED_UP', 'CANCELLED')).toBe(false);
   });
 
+  it('allows direct PAYMENT_PENDING -> ACCEPTED for auto-accepted orders', () => {
+    expect(canTransition('PAYMENT_PENDING', 'ACCEPTED')).toBe(true);
+  });
+
   it('forbids skipping restaurant acceptance', () => {
     expect(canTransition('PLACED', 'READY')).toBe(false);
     expect(canTransition('PLACED', 'PICKED_UP')).toBe(false);

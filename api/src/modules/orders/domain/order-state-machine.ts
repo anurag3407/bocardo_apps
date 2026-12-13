@@ -4,16 +4,19 @@ import type { DispatchStatus, OrderStatus } from '../../../infra/database/db.typ
 /**
  * The single definition of legal order transitions.
  *
- *   PAYMENT_PENDING ─► PLACED ─► ACCEPTED ─► READY ─► PICKED_UP ─► DELIVERED
- *        │               │          │          │          └──► UNDELIVERED
- *        ▼               ▼          └──────────┴──► CANCELLED
- *   PAYMENT_FAILED   REJECTED / CANCELLED
+ *   PAYMENT_PENDING ─► ACCEPTED ─► READY ─► PICKED_UP ─► DELIVERED
+ *        │               │          │          └──► UNDELIVERED
+ *        │               └──────────┴──► CANCELLED
+ *        ▼
+ *   PAYMENT_FAILED
+ *
+ * (Legacy PLACED -> ACCEPTED/REJECTED remains supported in the transition table.)
  *
  * ACCEPTED means "being prepared". Riders may confirm pickup from ACCEPTED when the
  * restaurant forgot to mark the order ready.
  */
 export const ORDER_TRANSITIONS: Readonly<Record<OrderStatus, readonly OrderStatus[]>> = {
-  PAYMENT_PENDING: ['PLACED', 'PAYMENT_FAILED', 'CANCELLED'],
+  PAYMENT_PENDING: ['PLACED', 'ACCEPTED', 'PAYMENT_FAILED', 'CANCELLED'],
   PAYMENT_FAILED: [],
   PLACED: ['ACCEPTED', 'REJECTED', 'CANCELLED'],
   ACCEPTED: ['READY', 'PICKED_UP', 'CANCELLED'],

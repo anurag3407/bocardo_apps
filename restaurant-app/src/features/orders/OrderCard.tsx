@@ -1,33 +1,25 @@
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { Alert, Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import type { PartnerOrder } from '@/core/api/generated/model';
 import { formatPaise, formatTime } from '@/lib/format';
-import { Badge, Button, Card, Chip, Icon, radius, Row, spacing, Text, useTheme, VegMark } from '@/ui';
+import { Badge, Button, Card, Icon, radius, Row, spacing, Text, useTheme, VegMark } from '@/ui';
+import { isOrderAlarming, usePartnerAlarmStore } from './order-alarm-store';
 import { useOrderActions } from './use-order-actions';
 
-const PREP_CHOICES = [10, 15, 20, 30, 45];
-
-export function OrderCard({ order: o, restaurantId, defaultPrep }: { order: PartnerOrder; restaurantId: string; defaultPrep: number }) {
+export function OrderCard({ order: o, restaurantId }: { order: PartnerOrder; restaurantId: string }) {
   const t = useTheme();
   const actions = useOrderActions(restaurantId);
-  const [prep, setPrep] = useState(defaultPrep);
-  const secondsLeft = useCountdown(o.acceptBy);
-  const act = (action: Parameters<typeof actions.mutate>[0]['action']) => actions.mutate({ orderId: o.id, action });
+  const dismissedIds = usePartnerAlarmStore((s) => s.dismissedIds);
+  const dismiss = usePartnerAlarmStore((s) => s.dismiss);
+  const alarming = isOrderAlarming(o, dismissedIds);
 
-  const reject = () =>
-    Alert.alert('Reject order?', 'The customer is refunded automatically.', [
-      { text: 'Items unavailable', onPress: () => act({ kind: 'reject', reason: 'ITEMS_UNAVAILABLE' }) },
-      { text: 'Too busy', onPress: () => act({ kind: 'reject', reason: 'TOO_BUSY' }) },
-      { text: 'Closing soon', onPress: () => act({ kind: 'reject', reason: 'CLOSING_SOON' }) },
-      { text: 'Keep order', style: 'cancel' },
-    ]);
-
-  const isNew = o.status === 'PLACED';
-  const urgent = secondsLeft < 60;
+  const act = (action: Parameters<typeof actions.mutate>[0]['action']) => {
+    dismiss(o.id);
+    actions.mutate({ orderId: o.id, action });
+  };
 
   return (
-    <Card style={[{ gap: spacing.md }, isNew && { borderWidth: 2, borderColor: t.brand }]}>
+    <Card style={[{ gap: spacing.md }, alarming && { borderWidth: 2, borderColor: t.brand }]}>
       <Pressable onPress={() => router.push(`/order/${o.id}`)} accessibilityRole="button">
         <Row justify="space-between" gap={spacing.md}>
           <View style={{ flex: 1, gap: 2 }}>
@@ -35,7 +27,9 @@ export function OrderCard({ order: o, restaurantId, defaultPrep }: { order: Part
               <Text variant="heading">#{o.shortCode}</Text>
               <Badge label={o.paymentMethod === 'cod' ? 'Cash' : 'Paid'} tone={o.paymentMethod === 'cod' ? 'warning' : 'success'} icon={o.paymentMethod === 'cod' ? 'cash' : 'checkmark-circle'} />
             </Row>
-            <Text variant="caption" muted>{o.customerName} · placed {formatTime(o.placedAt)}</Text>
+            <Text variant="caption" muted>
+              {o.customerName} · {formatTime(o.acceptedAt ?? o.placedAt ?? o.createdAt)}
+            </Text>
           </View>
           <View style={{ alignItems: 'flex-end' }}>
             <Text variant="heading">{formatPaise(o.itemTotalPaise)}</Text>
@@ -63,27 +57,14 @@ export function OrderCard({ order: o, restaurantId, defaultPrep }: { order: Part
         </Row>
       ) : null}
 
-      {isNew ? (
-        <>
-          <Row justify="space-between">
-            <Text variant="label" muted>Preparation time</Text>
-            <Row gap={4} style={[styles.timer, { backgroundColor: urgent ? t.dangerSoft : t.surface }]}>
-              <Icon name="timer-outline" size={14} color={urgent ? t.dangerText : t.textMuted} />
-              <Text variant="label" color={urgent ? t.dangerText : t.text}>
-                Accept in {Math.floor(secondsLeft / 60)}:{String(secondsLeft % 60).padStart(2, '0')}
-              </Text>
-            </Row>
-          </Row>
-          <Row gap={spacing.xs} style={{ flexWrap: 'wrap' }}>
-            {PREP_CHOICES.map((m) => (
-              <Chip key={m} label={`${m} min`} icon={prep === m ? 'checkmark' : undefined} active={prep === m} onPress={() => setPrep(m)} />
-            ))}
-          </Row>
-          <Row>
-            <Button title="Reject" kind="outline" onPress={reject} style={{ flex: 1, borderColor: t.danger }} />
-            <Button title={`Accept · ${prep} min`} icon="checkmark-circle" size="lg" loading={actions.isPending} onPress={() => act({ kind: 'accept', prepMinutes: prep })} style={{ flex: 2 }} />
-          </Row>
-        </>
+      {alarming ? (
+        <Button
+          title="Dismiss alarm"
+          icon="notifications-off"
+          kind="outline"
+          onPress={() => dismiss(o.id)}
+          style={{ borderColor: t.brand }}
+        />
       ) : null}
 
       {o.status === 'ACCEPTED' ? (
@@ -100,30 +81,17 @@ export function OrderCard({ order: o, restaurantId, defaultPrep }: { order: Part
             {o.rider.name ?? 'Rider'}{o.rider.vehicleNumber ? ` · ${o.rider.vehicleNumber}` : ''}{o.dispatchStatus === 'AT_RESTAURANT' ? ' · waiting at counter' : ''}
           </Text>
         </Row>
-      ) : !isNew ? (
+      ) : (
         <Row gap={spacing.sm}>
           <Icon name="search" size={14} color={t.textSubtle} />
           <Text variant="caption" subtle>Assigning a delivery partner…</Text>
         </Row>
-      ) : null}
+      )}
     </Card>
   );
-}
-
-function useCountdown(deadline: string | null) {
-  const compute = () => (deadline ? Math.max(0, Math.round((new Date(deadline).getTime() - Date.now()) / 1000)) : 0);
-  const [left, setLeft] = useState(compute);
-  useEffect(() => {
-    if (!deadline) return;
-    const timer = setInterval(() => setLeft(compute()), 1000);
-    return () => clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [deadline]);
-  return left;
 }
 
 const styles = StyleSheet.create({
   items: { borderRadius: radius.md, padding: spacing.md, gap: spacing.sm },
   note: { borderRadius: radius.md, padding: spacing.md, alignItems: 'flex-start' },
-  timer: { borderRadius: radius.pill, paddingHorizontal: spacing.sm, paddingVertical: 4 },
 });

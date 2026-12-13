@@ -154,7 +154,11 @@ export class BusinessEventsService implements OnModuleInit {
         // PostHog revenue analytics reads `revenue` + `currency`, only on the event that earns it
         ...(to === 'DELIVERED' ? { revenue: rupees(o.total_paise), currency: 'INR' } : {}),
         is_first_order:
-          to === 'PLACED' || to === 'DELIVERED' ? o.previous_delivered_orders === 0 : undefined,
+          to === 'PLACED' ||
+          (to === 'ACCEPTED' && from === 'PAYMENT_PENDING') ||
+          to === 'DELIVERED'
+            ? o.previous_delivered_orders === 0
+            : undefined,
         prep_minutes_quoted: o.prep_minutes,
         accept_seconds: secondsBetween(o.placed_at, o.accepted_at),
         prep_seconds: secondsBetween(o.accepted_at, o.ready_at),

@@ -100,12 +100,24 @@ export class PaymentsService implements OnModuleInit {
 
       const order = await this.workflow.lock(tx, payment.order_id);
       if (order.status === 'PAYMENT_PENDING') {
+        const now = new Date();
+        const elapsedMs = Math.max(0, now.getTime() - order.created_at.getTime());
         await this.workflow.transition(tx, {
           orderId: order.id,
-          to: 'PLACED',
+          to: 'ACCEPTED',
           actor: { type: 'system', id: null },
-          patch: { payment_status: 'captured' },
-          metadata: { providerPaymentId },
+          patch: {
+            payment_status: 'captured',
+            placed_at: now,
+            ...(order.estimated_delivery_at
+              ? {
+                  estimated_delivery_at: new Date(
+                    order.estimated_delivery_at.getTime() + elapsedMs,
+                  ),
+                }
+              : {}),
+          },
+          metadata: { providerPaymentId, autoAccepted: true },
         });
         return;
       }

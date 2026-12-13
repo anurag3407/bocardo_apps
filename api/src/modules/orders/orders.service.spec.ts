@@ -236,6 +236,25 @@ describe('OrdersService', () => {
     expect(coupons.releaseInTx).toHaveBeenCalledWith(expect.anything(), 'order-1');
   });
 
+  it('auto-accepts COD orders directly into ACCEPTED with placed_at stamped', async () => {
+    const { service, workflow } = setup();
+
+    await service.place('user-1', {
+      quoteId: '00000000-0000-0000-0000-000000000010',
+      paymentMethod: 'cod',
+    });
+
+    expect(workflow.transition).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        to: 'ACCEPTED',
+        actor: { type: 'system', id: null },
+        metadata: { autoAccepted: true },
+        patch: expect.objectContaining({ placed_at: expect.any(Date) }),
+      }),
+    );
+  });
+
   it('throws AppError.notFound if replacePendingOrderId belongs to another customer', async () => {
     const { service, workflow, quotes } = setup();
     workflow.lock.mockResolvedValueOnce({

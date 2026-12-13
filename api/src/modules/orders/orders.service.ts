@@ -348,8 +348,10 @@ export class OrdersService {
     if (input.paymentMethod === 'cod') {
       return this.workflow.transition(tx, {
         orderId,
-        to: 'PLACED',
-        actor: { type: 'customer', id: userId },
+        to: 'ACCEPTED',
+        actor: { type: 'system', id: null },
+        patch: { placed_at: new Date() },
+        metadata: { autoAccepted: true },
       });
     }
     await this.outbox.enqueue(tx, 'job.schedule', {

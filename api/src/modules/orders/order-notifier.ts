@@ -29,7 +29,12 @@ export class OrderNotifier implements OnModuleInit {
 
   onModuleInit() {
     this.registry.on('order.status_changed', (p) =>
-      this.onStatus(p.orderId as string, p.to as OrderStatus, p.actorType as string),
+      this.onStatus(
+        p.orderId as string,
+        p.from as OrderStatus,
+        p.to as OrderStatus,
+        p.actorType as string,
+      ),
     );
     this.registry.on('order.dispatch_changed', (p) =>
       this.onDispatch(p.orderId as string, p.to as DispatchStatus),
@@ -64,7 +69,12 @@ export class OrderNotifier implements OnModuleInit {
     );
   }
 
-  private async onStatus(orderId: string, to: OrderStatus, actorType: string) {
+  private async onStatus(
+    orderId: string,
+    from: OrderStatus,
+    to: OrderStatus,
+    actorType: string,
+  ) {
     const order = await this.load(orderId);
     try {
       await this.broadcast(order);
@@ -94,10 +104,24 @@ export class OrderNotifier implements OnModuleInit {
         ]);
         break;
       case 'ACCEPTED':
-        await toCustomer({
-          title: 'Order confirmed',
-          body: `${order.restaurant_name} is preparing your food`,
-        });
+        if (from === 'PAYMENT_PENDING') {
+          await Promise.all([
+            toRestaurant({
+              title: `New order #${order.short_code}`,
+              body: `${rupees(order.total_paise)} · ${order.payment_method === 'cod' ? 'Cash' : 'Paid online'} — start preparing`,
+              channel: 'orders',
+            }),
+            toCustomer({
+              title: 'Order confirmed',
+              body: `${order.restaurant_name} is preparing your food`,
+            }),
+          ]);
+        } else {
+          await toCustomer({
+            title: 'Order confirmed',
+            body: `${order.restaurant_name} is preparing your food`,
+          });
+        }
         break;
       case 'READY':
         await toRider({

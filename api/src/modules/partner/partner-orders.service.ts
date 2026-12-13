@@ -57,7 +57,8 @@ export class PartnerOrdersService {
   }
 
   async accept(restaurantId: string, userId: string, orderId: string, prepMinutes: number) {
-    await this.assertOwned(restaurantId, orderId);
+    const existing = await this.assertOwned(restaurantId, orderId);
+    if (existing.status === 'ACCEPTED') return this.view(restaurantId, orderId);
     await this.workflow.run(async (tx) => {
       const order = await this.workflow.lock(tx, orderId);
       const travelSeconds = Math.round((order.distance_m / 5) * 1.0);
@@ -207,9 +208,10 @@ export class PartnerOrdersService {
   private async assertOwned(restaurantId: string, orderId: string) {
     const order = await this.db
       .selectFrom('orders')
-      .select('restaurant_id')
+      .select(['restaurant_id', 'status'])
       .where('id', '=', orderId)
       .executeTakeFirst();
     if (!order || order.restaurant_id !== restaurantId) throw AppError.notFound('Order');
+    return order;
   }
 }
