@@ -38,6 +38,10 @@ interface CartState {
   /** Returns false if the cart holds another restaurant's items (UI asks to replace). */
   add: (restaurant: { id: string; name: string }, line: Omit<CartLine, 'key' | 'quantity'>, quantity?: number) => boolean;
   replaceWith: (restaurant: { id: string; name: string }, line: Omit<CartLine, 'key' | 'quantity'>) => void;
+  replaceCart: (
+    restaurant: { id: string; name: string },
+    items: { line: Omit<CartLine, 'key' | 'quantity'>; quantity: number }[],
+  ) => void;
   setQuantity: (key: string, quantity: number) => void;
   removeItems: (menuItemIds: string[]) => void;
   setCoupon: (code: string | null) => void;
@@ -84,6 +88,17 @@ export const useCart = create<CartState>()(
       replaceWith: (restaurant, line) => {
         track('cart_replaced', { from_restaurant_id: get().restaurantId, restaurant_id: restaurant.id, menu_item_id: line.menuItemId });
         set({ ...empty, restaurantId: restaurant.id, restaurantName: restaurant.name, lines: [{ ...line, key: lineKey(line), quantity: 1 }] });
+      },
+      replaceCart: (restaurant, items) => {
+        const merged = new Map<string, CartLine>();
+        for (const { line, quantity } of items) {
+          if (quantity <= 0) continue;
+          const key = lineKey(line);
+          const prev = merged.get(key);
+          merged.set(key, prev ? { ...prev, quantity: prev.quantity + quantity, unitPricePaise: line.unitPricePaise } : { ...line, key, quantity });
+        }
+        const lines = [...merged.values()];
+        set(lines.length ? { ...empty, restaurantId: restaurant.id, restaurantName: restaurant.name, lines } : { ...empty });
       },
       setQuantity: (key, quantity) => {
         const line = get().lines.find((l) => l.key === key);

@@ -18,6 +18,7 @@ import { formatPaise, formatTime, minutesUntil } from '@/lib/format';
 import { Badge, Button, Card, Divider, ErrorState, Gradient, Icon, IconBadge, IconButton, ListItem, Loading, radius, RatingBadge, Row, Screen, spacing, Text, useTheme, VegMark, type IconName } from '@/ui';
 import { RateOrder } from './RateOrder';
 import { ACTIVE_STATUSES, statusHeadline } from './status-copy';
+import { useReorder } from './use-reorder';
 
 const TRACK_LABELS = ['Placed', 'Preparing', 'On the way', 'Delivered'];
 const TRACK_STEP: Record<string, number> = { PLACED: 0, ACCEPTED: 1, READY: 1, PICKED_UP: 2, DELIVERED: 3 };
@@ -43,6 +44,7 @@ export function OrderScreen() {
   const cart = useCart();
   const [riderLive, setRiderLive] = useState<{ lat: number; lng: number } | null>(null);
   const [busy, setBusy] = useState(false);
+  const { reorderingId, reorderOrder } = useReorder();
 
   const refreshOrder = () => void qc.invalidateQueries({ queryKey: getOrdersDetailQueryKey(id) });
   const live = useRealtime(
@@ -289,6 +291,16 @@ export function OrderScreen() {
           </Row>
         ) : null}
       </Card>
+
+      {!active ? (
+        <Button
+          title="Reorder"
+          icon="refresh"
+          size="lg"
+          loading={reorderingId === o.id}
+          onPress={() => void reorderOrder(o)}
+        />
+      ) : null}
 
       <Card padded={false} style={{ paddingHorizontal: spacing.lg }}>
         <ListItem icon="chatbubble-ellipses" title="Need help with this order?" subtitle="Chat with our support team" onPress={() => router.push({ pathname: '/support/new', params: { orderId: id } })} />

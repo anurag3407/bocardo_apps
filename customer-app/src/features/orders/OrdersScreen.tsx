@@ -3,12 +3,14 @@ import { FlatList, StyleSheet, View } from 'react-native';
 import { useOrdersList } from '@/core/api/generated/orders/orders';
 import { formatDateTime, formatPaise } from '@/lib/format';
 import type { OrderSummary } from '@/core/api/generated/model';
-import { Badge, Card, EmptyState, ErrorState, Icon, IconBadge, Loading, Row, Screen, ScreenTitle, spacing, Text, useTheme } from '@/ui';
+import { Badge, Button, Card, EmptyState, ErrorState, Icon, IconBadge, Loading, Row, Screen, ScreenTitle, spacing, Text, useTheme } from '@/ui';
 import { ACTIVE_STATUSES } from './status-copy';
+import { useReorder } from './use-reorder';
 
 export function OrdersScreen() {
   // the 50 most recent orders; older history is available from support
   const orders = useOrdersList({ limit: 50 });
+  const { reorderingId, reorderById } = useReorder();
 
   if (orders.isLoading) return <Loading />;
   if (orders.error) return <ErrorState error={orders.error} onRetry={() => orders.refetch()} />;
@@ -25,13 +27,30 @@ export function OrdersScreen() {
         ListEmptyComponent={<EmptyState icon="receipt-outline" title="No orders yet" message="Your past orders will show up here." action={{ label: 'Order now', onPress: () => router.navigate('/') }} />}
         refreshing={orders.isRefetching}
         onRefresh={() => orders.refetch()}
-        renderItem={({ item: o }) => <OrderRow order={o} />}
+        renderItem={({ item: o }) => (
+          <OrderRow
+            order={o}
+            reordering={reorderingId === o.id}
+            reorderDisabled={reorderingId !== null && reorderingId !== o.id}
+            onReorder={() => void reorderById(o.id)}
+          />
+        )}
       />
     </Screen>
   );
 }
 
-function OrderRow({ order: o }: { order: OrderSummary }) {
+function OrderRow({
+  order: o,
+  reordering,
+  reorderDisabled,
+  onReorder,
+}: {
+  order: OrderSummary;
+  reordering: boolean;
+  reorderDisabled: boolean;
+  onReorder: () => void;
+}) {
   const t = useTheme();
   const live = ACTIVE_STATUSES.includes(o.status);
   const tone = live ? 'brand' : o.status === 'DELIVERED' ? 'success' : 'danger';
@@ -47,12 +66,33 @@ function OrderRow({ order: o }: { order: OrderSummary }) {
       </Row>
       <View style={[styles.dashed, { borderColor: t.border }]} />
       <Text muted numberOfLines={2}>{o.itemsPreview}</Text>
-      <Row justify="space-between">
+      <Row justify="space-between" gap={spacing.md}>
         <Text variant="subheading">{formatPaise(o.totalPaise)}</Text>
-        <Row gap={4}>
-          <Text variant="label" color={t.brandText}>{live ? 'Track order' : 'View details'}</Text>
-          <Icon name="chevron-forward" size={16} color={t.brandText} />
-        </Row>
+        {live ? (
+          <Row gap={4}>
+            <Text variant="label" color={t.brandText}>Track order</Text>
+            <Icon name="chevron-forward" size={16} color={t.brandText} />
+          </Row>
+        ) : (
+          <Row gap={spacing.sm}>
+            <Row gap={2}>
+              <Text variant="caption" color={t.textMuted}>Details</Text>
+              <Icon name="chevron-forward" size={14} color={t.textMuted} />
+            </Row>
+            <Button
+              title="Reorder"
+              icon="refresh"
+              kind="secondary"
+              size="sm"
+              loading={reordering}
+              disabled={reorderDisabled}
+              onPress={(e) => {
+                e.stopPropagation?.();
+                onReorder();
+              }}
+            />
+          </Row>
+        )}
       </Row>
     </Card>
   );
