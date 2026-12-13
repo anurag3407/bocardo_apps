@@ -44,7 +44,7 @@ describe('rider onboarding step validators', () => {
   const validStep1 = {
     fullName: 'Rahul Sharma',
     dob: '1998-05-15',
-    currentAddress: 'Flat 402, Green Glen Layout, Bengaluru 560103',
+    currentAddress: 'Flat 402, Boring Road, Patna 800001',
     emergencyContactName: 'Sunita Sharma',
     emergencyContactPhone: '9876543210',
     todayIso: '2026-12-06',

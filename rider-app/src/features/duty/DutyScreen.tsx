@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, StyleSheet, View } from 'react-native';
 import { errorMessage } from '@/core/api/api-error';
 import { getRidersActiveQueryKey, getRidersCurrentOfferQueryKey, getRidersMeQueryKey, ridersOffline, ridersOnline, useRidersActive, useRidersCurrentOffer, useRidersMe } from '@/core/api/generated/rider/rider';
-import { currentPosition, ensureTrackingPermissions, setTrackingMode, startTracking, stopTracking, syncCurrentLocation } from '@/core/location/background-tracking';
+import { currentPosition, ensureTrackingPermissions, lastKnownPosition, setTrackingMode, startTracking, stopTracking, syncCurrentLocation } from '@/core/location/background-tracking';
 import { isBatteryRestricted, requestUnrestrictedBattery } from '@/core/power/battery-optimization';
 import { PowerSetupCard } from '@/features/power/PowerSetupCard';
 import { DeliveryMap } from '@/core/maps/delivery-map';
@@ -36,6 +36,21 @@ export function DutyScreen() {
   const offer = useRidersCurrentOffer({ query: { enabled: online && !hasTrip, refetchInterval: pollWhileRealtime(live, 5_000, 15_000) } });
   const [toggling, setToggling] = useState(false);
   const [dismissed, setDismissed] = useState<string | null>(null);
+  const [myCoord, setMyCoord] = useState<{ lat: number; lng: number } | null>(null);
+
+  useEffect(() => {
+    if (!online || hasTrip) return;
+    let cancelled = false;
+    void lastKnownPosition()
+      .then((last) => last ?? currentPosition())
+      .then((pos) => {
+        if (!cancelled && pos) setMyCoord(pos);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [online, hasTrip]);
 
   // high-frequency GPS only while a customer is watching the trip
   useEffect(() => {
@@ -101,6 +116,7 @@ export function DutyScreen() {
       if (next) {
         await ensureTrackingPermissions();
         const pos = await currentPosition();
+        setMyCoord(pos);
         await ridersOnline(pos);
         try {
           await startTracking(hasTrip ? 'active' : 'idle');
@@ -172,7 +188,7 @@ export function DutyScreen() {
       {online && hasTrip ? <TripPanel order={active.data!.order!} /> : null}
       {online && !hasTrip ? (
         <View style={styles.mapWrap}>
-          <DeliveryMap markers={[]} showUserLocation height={340} />
+          <DeliveryMap center={myCoord ?? undefined} markers={[]} showUserLocation height={340} />
           <View style={[styles.searching, { backgroundColor: t.surfaceRaised }, elevation(2, t)]}>
             <ActivityIndicator color={t.brand} size="small" />
             <Text variant="label">Looking for orders near you…</Text>

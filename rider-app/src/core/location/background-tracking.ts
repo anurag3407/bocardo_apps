@@ -197,6 +197,11 @@ export async function syncCurrentLocation(minIntervalMs = 25_000): Promise<void>
   }
 }
 
+export async function lastKnownPosition(): Promise<{ lat: number; lng: number } | null> {
+  const pos = await Location.getLastKnownPositionAsync().catch(() => null);
+  return pos ? { lat: pos.coords.latitude, lng: pos.coords.longitude } : null;
+}
+
 export async function currentPosition() {
   const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
   return { lat: pos.coords.latitude, lng: pos.coords.longitude };

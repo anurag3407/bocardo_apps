@@ -29,8 +29,8 @@ export interface MapPolygon {
 export function MapView({
   points = [],
   polygons = [],
-  center = { lat: 12.9716, lng: 77.5946 },
-  zoom = 11,
+  center = { lat: 20.5937, lng: 78.9629 },
+  zoom = 5,
   height = 480,
   onDraw,
   drawResetKey,

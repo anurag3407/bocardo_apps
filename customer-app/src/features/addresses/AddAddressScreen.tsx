@@ -43,6 +43,7 @@ const MAP_HEIGHT = 260;
 export function AddAddressScreen() {
   const t = useTheme();
   const qc = useQueryClient();
+  const deliveryLocation = useDeliveryLocation((s) => s.location);
   const setLocation = useDeliveryLocation((s) => s.set);
   const [pin, setPin] = useState<{ lat: number; lng: number } | null>(null);
   const [form, setForm] = useState({
@@ -72,8 +73,14 @@ export function AddAddressScreen() {
   useEffect(() => {
     currentLocation()
       .then(setPin)
-      .catch(() => setPin({ lat: 12.9716, lng: 77.5946 }));
-  }, []);
+      .catch(() =>
+        setPin(
+          deliveryLocation
+            ? { lat: deliveryLocation.lat, lng: deliveryLocation.lng }
+            : { lat: 20.5937, lng: 78.9629 },
+        ),
+      );
+  }, [deliveryLocation]);
 
   // Prefill address components when the user moves the map pin (debounced 600ms)
   useEffect(() => {
@@ -197,7 +204,7 @@ export function AddAddressScreen() {
         <Input
           label="Search society, building, or area"
           icon="search-outline"
-          placeholder="e.g. Indiranagar, Prestige Tech Park"
+          placeholder="e.g. Sector 14, Green Park, Main Road"
           value={searchQuery}
           onChangeText={setSearchQuery}
           trailing={

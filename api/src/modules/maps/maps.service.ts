@@ -296,7 +296,7 @@ export class MapsService {
         placeId: 'mock-place-1',
         label: `${dto.query}, City Center`,
         mainText: dto.query,
-        secondaryText: 'City Center, Bengaluru, Karnataka',
+        secondaryText: 'India',
       },
     ];
   }
@@ -344,11 +344,11 @@ export class MapsService {
 
 function mockPlace(): GeocodedPlace {
   return {
-    label: 'Selected Location, Indiranagar, Bengaluru',
-    line1: 'Indiranagar',
-    city: 'Bengaluru',
-    pincode: '560038',
-    lat: 12.9716,
-    lng: 77.5946,
+    label: 'Selected Location',
+    line1: 'Main Road',
+    city: null,
+    pincode: null,
+    lat: 20.5937,
+    lng: 78.9629,
   };
 }
