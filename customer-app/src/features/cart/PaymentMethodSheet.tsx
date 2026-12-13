@@ -47,7 +47,7 @@ export function PaymentMethodSheet({ visible, selected, codAvailable, totalPaise
             <OptionRow
               icon="cash"
               title="Cash on delivery"
-              subtitle={codAvailable ? 'Pay cash or UPI to the delivery partner' : 'Unavailable for orders above ₹2,000'}
+              subtitle={codAvailable ? 'Pay cash or UPI to the delivery partner' : 'Unavailable for orders above ₹700'}
               active={selected === 'cod'}
               disabled={!codAvailable}
               onPress={() => pick('cod')}

@@ -527,7 +527,7 @@ export function CheckoutScreen() {
       <PaymentMethodSheet
         visible={paymentsOpen}
         selected={method}
-        codAvailable={quote.data?.codAvailable ?? true}
+        codAvailable={quote.data?.codAvailable ?? (total === undefined || total <= 70_000)}
         totalPaise={total}
         onSelect={(m) => setMethod(m)}
         onClose={() => setPaymentsOpen(false)}
