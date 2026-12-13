@@ -9,6 +9,24 @@ const PAID_STATUSES = ['PLACED', 'ACCEPTED', 'READY', 'PICKED_UP', 'DELIVERED'] 
 const DEAD_STATUSES = ['CANCELLED', 'PAYMENT_FAILED', 'REJECTED', 'UNDELIVERED'] as const;
 
 /**
+ * Checks whether the Razorpay webhook already confirmed the order after an
+ * uncertain SDK callback (e.g. network switch while returning from a UPI app).
+ */
+export async function checkOrderPaidViaWebhook(orderId: string): Promise<boolean> {
+  for (let i = 0; i < 2; i++) {
+    try {
+      const order = await ordersDetail(orderId);
+      if ((PAID_STATUSES as readonly string[]).includes(order.status)) return true;
+      if ((DEAD_STATUSES as readonly string[]).includes(order.status)) return false;
+    } catch {
+      // ignore transient fetch errors while checking
+    }
+    if (i === 0) await sleep(800);
+  }
+  return false;
+}
+
+/**
  * Verifies a completed Razorpay checkout with the API, retrying transient network/5xx
  * errors and falling back to order status (in case the webhook already captured it).
  */

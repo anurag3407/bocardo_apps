@@ -7,7 +7,7 @@ import { useAddressesList } from '@/core/api/generated/addresses/addresses';
 import type { PriceBreakdown } from '@/core/api/generated/model';
 import { getOrdersDetailQueryKey, ordersDetail, ordersPaymentSession, ordersPlace } from '@/core/api/generated/orders/orders';
 import { useUsersMe } from '@/core/api/generated/users/users';
-import { CheckoutCancelled, openCheckout } from '@/core/payments/checkout';
+import { CheckoutCancelled, CheckoutUncertainError, openCheckout } from '@/core/payments/checkout';
 import { queryClient } from '@/core/query/query-client';
 import { useDeliveryLocation } from '@/features/location/delivery-location-store';
 import { formatPaise } from '@/lib/format';
@@ -17,7 +17,7 @@ import { cartSubtotal, useCart } from './cart-store';
 import { CouponsSheet } from './CouponsSheet';
 import { PaymentMethodSheet } from './PaymentMethodSheet';
 import { useQuote } from './use-quote';
-import { verifyPaymentWithRetry } from './verify-payment';
+import { checkOrderPaidViaWebhook, verifyPaymentWithRetry } from './verify-payment';
 import { reportError, track } from '@/core/telemetry';
 
 const TIPS = [0, 2000, 3000, 5000];
@@ -141,11 +141,27 @@ export function CheckoutScreen() {
   const totalSavingsPaise = quote.data ? quote.data.pricing.discountPaise + quote.data.pricing.deliveryFeeWaivedPaise : 0;
 
   const completeOnlinePayment = async (orderId: string, shortCode: string, session: Parameters<typeof openCheckout>[0]) => {
-    const paid = await openCheckout(session, {
-      name: me.data?.fullName,
-      phone: me.data?.phone,
-      description: `Order #${shortCode}`,
-    });
+    let paid;
+    try {
+      paid = await openCheckout(session, {
+        name: me.data?.fullName,
+        phone: me.data?.phone,
+        description: `Order #${shortCode}`,
+      });
+    } catch (err) {
+      if (err instanceof CheckoutUncertainError) {
+        setVerifying(true);
+        try {
+          if (await checkOrderPaidViaWebhook(orderId)) {
+            finishOrder(orderId, shortCode);
+            return;
+          }
+        } finally {
+          setVerifying(false);
+        }
+      }
+      throw err;
+    }
     setVerifying(true);
     try {
       const outcome = await verifyPaymentWithRetry(orderId, paid);
@@ -180,24 +196,35 @@ export function CheckoutScreen() {
         Date.now() - existing.createdAt < PENDING_SESSION_MAX_AGE_MS;
 
       if (canResumePending) {
+        let pendingOrder;
         try {
           // Resume by order, not by quote: relaunching the app mints a fresh
           // quote id, but the PAYMENT_PENDING order and its session still exist.
-          const pendingOrder = await ordersDetail(existing.orderId);
+          pendingOrder = await ordersDetail(existing.orderId);
+        } catch {
+          // Order gone or unreachable: continue with a normal placement.
+          cart.setPendingOrder(null);
+        }
+        if (pendingOrder) {
           if (['PLACED', 'ACCEPTED', 'READY', 'PICKED_UP', 'DELIVERED'].includes(pendingOrder.status)) {
             finishOrder(existing.orderId, existing.shortCode);
             return;
           }
           if (pendingOrder.status === 'PAYMENT_PENDING') {
-            const session = await ordersPaymentSession(existing.orderId);
-            await completeOnlinePayment(existing.orderId, existing.shortCode, session);
-            return;
+            let session;
+            try {
+              session = await ordersPaymentSession(existing.orderId);
+            } catch {
+              cart.setPendingOrder(null);
+            }
+            if (session) {
+              await completeOnlinePayment(existing.orderId, existing.shortCode, session);
+              return;
+            }
+          } else {
+            // Failed/cancelled: drop it and place a fresh order below.
+            cart.setPendingOrder(null);
           }
-          // Failed/cancelled: drop it and place a fresh order below.
-          cart.setPendingOrder(null);
-        } catch {
-          // Order gone or not payable: continue with a normal placement.
-          cart.setPendingOrder(null);
         }
       }
 
@@ -235,9 +262,11 @@ export function CheckoutScreen() {
     } catch (e) {
       track('checkout_failed', {
         payment_method: method,
-        reason: e instanceof CheckoutCancelled ? 'payment_cancelled' : isApiError(e) ? e.code : e instanceof Error ? 'gateway_error' : 'unknown',
+        reason: e instanceof CheckoutCancelled ? 'payment_cancelled' : e instanceof CheckoutUncertainError ? 'network_uncertain' : isApiError(e) ? e.code : e instanceof Error ? 'gateway_error' : 'unknown',
       });
-      if (e instanceof Error && !(e instanceof CheckoutCancelled) && !isApiError(e)) reportError(e, { where: 'razorpay_checkout', method });
+      if (e instanceof Error && !(e instanceof CheckoutCancelled) && !(e instanceof CheckoutUncertainError) && !isApiError(e)) {
+        reportError(e, { where: 'razorpay_checkout', method });
+      }
       if (e instanceof CheckoutCancelled) {
         setPaymentNotice('Payment cancelled — your cart is still safe. Try again or switch payment method.');
       } else if (isApiError(e, 'ORDER_ALREADY_PAID')) {

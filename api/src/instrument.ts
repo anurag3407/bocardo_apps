@@ -45,7 +45,18 @@ if (dsn && !process.env.OPENAPI_ONLY) {
       if (/\/(health|ready|live)\b/.test(name)) return 0;
       return inheritOrSampleWith(Number.isFinite(rate) ? rate : 0.1);
     },
-    beforeSend(event) {
+    beforeSend(event, hint) {
+      const original = hint?.originalException as
+        | { message?: string; code?: string; stack?: string }
+        | undefined;
+      if (
+        original?.message === 'aborted' &&
+        (original.code === 'ECONNRESET' ||
+          original.stack?.includes('abortIncoming') ||
+          original.stack?.includes('socketOnClose'))
+      ) {
+        return null;
+      }
       if (event.request) {
         delete event.request.cookies;
         delete event.request.data;

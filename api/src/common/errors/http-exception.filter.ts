@@ -25,6 +25,13 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const ctx = host.switchToHttp();
     const reply = ctx.getResponse<FastifyReply>();
     const request = ctx.getRequest<FastifyRequest>();
+    const isClientAbort =
+      (request.raw?.destroyed || request.raw?.aborted) &&
+      (exception as { message?: string })?.message === 'aborted';
+    if (isClientAbort) {
+      return;
+    }
+
     const { status, body } = this.toBody(exception, String(request.id));
 
     if (status >= 500) {

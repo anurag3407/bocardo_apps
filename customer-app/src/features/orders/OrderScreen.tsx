@@ -8,11 +8,11 @@ import { getOrdersDetailQueryKey, ordersCancel, ordersPaymentSession, useOrdersD
 import { useUsersMe } from '@/core/api/generated/users/users';
 import { DeliveryMap } from '@/core/maps/delivery-map';
 import type { MapMarker } from '@/core/maps/map-types';
-import { CheckoutCancelled, openCheckout } from '@/core/payments/checkout';
+import { CheckoutCancelled, CheckoutUncertainError, openCheckout } from '@/core/payments/checkout';
 import { startCall } from '@/core/calls/start-call';
 import { pollWhileRealtime, useRealtime } from '@/core/realtime/use-realtime';
 import { useCart } from '@/features/cart/cart-store';
-import { verifyPaymentWithRetry } from '@/features/cart/verify-payment';
+import { checkOrderPaidViaWebhook, verifyPaymentWithRetry } from '@/features/cart/verify-payment';
 import * as Crypto from 'expo-crypto';
 import { formatPaise, formatTime, minutesUntil } from '@/lib/format';
 import { Badge, Button, Card, Divider, ErrorState, Gradient, Icon, IconBadge, IconButton, ListItem, Loading, radius, RatingBadge, Row, Screen, spacing, Text, useTheme, VegMark, type IconName } from '@/ui';
@@ -102,6 +102,12 @@ export function OrderScreen() {
       void qc.invalidateQueries({ queryKey: ['/orders'] });
       await refresh();
     } catch (e) {
+      if (e instanceof CheckoutUncertainError && (await checkOrderPaidViaWebhook(id))) {
+        if (cart.pendingOrder?.orderId === id) cart.clear();
+        void qc.invalidateQueries({ queryKey: ['/orders'] });
+        await refresh();
+        return;
+      }
       if (!(e instanceof CheckoutCancelled)) Alert.alert('Payment not completed', errorMessage(e));
     } finally {
       setBusy(false);

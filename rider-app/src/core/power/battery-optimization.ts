@@ -2,7 +2,7 @@ import * as Battery from 'expo-battery';
 import Constants from 'expo-constants';
 import * as Device from 'expo-device';
 import * as IntentLauncher from 'expo-intent-launcher';
-import { Platform } from 'react-native';
+import { Linking, Platform } from 'react-native';
 
 /**
  * Budget Android skins (Xiaomi/MIUI, Vivo/Funtouch, Oppo/ColorOS…) kill background apps
@@ -10,6 +10,27 @@ import { Platform } from 'react-native';
  * OEM's own "autostart"/background-launch list.
  */
 const packageName = () => Constants.expoConfig?.android?.package ?? 'app.bocardo.rider';
+
+// Android IntentLauncher rejects concurrent startActivityAsync calls ("activity is already started").
+let intentInFlight = false;
+
+async function launchIntent(
+  action: string,
+  params: IntentLauncher.IntentLauncherParams,
+): Promise<{ ok: boolean; busy?: boolean }> {
+  if (intentInFlight) return { ok: false, busy: true };
+  intentInFlight = true;
+  try {
+    await IntentLauncher.startActivityAsync(action, params);
+    return { ok: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/already started/i.test(msg)) return { ok: false, busy: true };
+    return { ok: false };
+  } finally {
+    intentInFlight = false;
+  }
+}
 
 export async function isBatteryRestricted(): Promise<boolean> {
   if (Platform.OS !== 'android') return false;
@@ -22,9 +43,10 @@ export async function isBatteryRestricted(): Promise<boolean> {
 
 /** System dialog "Let app always run in background?" (REQUEST_IGNORE_BATTERY_OPTIMIZATIONS). */
 export async function requestUnrestrictedBattery() {
-  try {
-    await IntentLauncher.startActivityAsync(IntentLauncher.ActivityAction.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, { data: `package:${packageName()}` });
-  } catch {
+  const res = await launchIntent(IntentLauncher.ActivityAction.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, {
+    data: `package:${packageName()}`,
+  });
+  if (!res.ok && !res.busy) {
     await openAppSettings();
   }
 }
@@ -75,16 +97,20 @@ export async function openOemAutostartSettings() {
   const maker = `${Device.manufacturer ?? ''} ${Device.brand ?? ''}`.toLowerCase();
   const entry = OEM_AUTOSTART.find((o) => o.match.test(maker));
   for (const screen of entry?.screens ?? []) {
-    try {
-      await IntentLauncher.startActivityAsync('android.intent.action.MAIN', { packageName: screen.packageName, className: screen.className });
-      return;
-    } catch {
-      // activity names differ between OS versions — try the next one
-    }
+    const res = await launchIntent('android.intent.action.MAIN', {
+      packageName: screen.packageName,
+      className: screen.className,
+    });
+    if (res.ok || res.busy) return;
   }
   await openAppSettings();
 }
 
 async function openAppSettings() {
-  await IntentLauncher.startActivityAsync(IntentLauncher.ActivityAction.APPLICATION_DETAILS_SETTINGS, { data: `package:${packageName()}` });
+  const res = await launchIntent(IntentLauncher.ActivityAction.APPLICATION_DETAILS_SETTINGS, {
+    data: `package:${packageName()}`,
+  });
+  if (!res.ok && !res.busy) {
+    await Linking.openSettings().catch(() => undefined);
+  }
 }
