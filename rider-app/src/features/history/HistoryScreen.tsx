@@ -5,7 +5,7 @@ import { Badge, Card, EmptyState, IconBadge, Loading, Row, Screen, ScreenTitle, 
 
 export function HistoryScreen() {
   const t = useTheme();
-  const history = useRidersHistory({ limit: 50 });
+  const history = useRidersHistory({ limit: 20 }, { query: { staleTime: 60_000, refetchOnWindowFocus: false } });
   if (history.isLoading) return <Loading />;
   return (
     <Screen padded={false} tone="surface">

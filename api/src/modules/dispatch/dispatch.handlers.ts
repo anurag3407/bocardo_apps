@@ -31,12 +31,12 @@ export class DispatchHandlers implements OnModuleInit {
   ) {}
 
   onModuleInit() {
-    this.outbox.on('dispatch.start', (p) => this.dispatch.start(p.orderId as string));
+    this.outbox.on('dispatch.start', (p) => this.dispatch.start(p.orderId as string, 'start'));
     this.outbox.on('order.status_changed', async (p) => {
       if (TERMINAL_ORDER_STATUSES.includes(p.to as OrderStatus))
         await this.dispatch.onOrderClosed(p.orderId as string);
     });
-    this.jobs.register('dispatch.retry', (p) => this.dispatch.start(p.orderId as string));
+    this.jobs.register('dispatch.retry', (p) => this.dispatch.start(p.orderId as string, 'retry'));
     this.jobs.register('dispatch.offer-timeout', (p) =>
       this.dispatch.expireOffer(p.offerId as string),
     );
@@ -67,7 +67,9 @@ export class DispatchHandlers implements OnModuleInit {
       .limit(100)
       .execute();
     for (const { id } of stuck)
-      await this.dispatch.start(id).catch((e) => this.logger.error(`heal ${id}: ${e.message}`));
+      await this.dispatch
+        .start(id, 'watchdog')
+        .catch((e) => this.logger.error(`heal ${id}: ${e.message}`));
   }
 
   /** Riders who stopped sending location mid-delivery: alert ops, then reassign before pickup. */

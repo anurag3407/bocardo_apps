@@ -1,7 +1,9 @@
 import { Alert, Platform } from 'react-native';
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
+import { isApiError } from '../api/api-error';
 import { httpClient } from '../api/http-client';
+import { supabase } from '../auth/supabase';
 import { kv } from '../storage/kv';
 
 /**
@@ -36,6 +38,7 @@ const toPoint = (l: Location.LocationObject): Point => ({
 let flushing = false;
 const buffer: Point[] = [];
 let hydrated = false;
+let lastSuccessAt = 0;
 
 async function hydrate() {
   if (hydrated) return;
@@ -48,7 +51,7 @@ async function hydrate() {
   }
 }
 
-/** Sends queued + new points; keeps them if the network is down. */
+/** Sends queued + new points; stops immediately when offline or unauthenticated. */
 export async function uploadPoints(points: Point[]) {
   await hydrate();
   buffer.push(...points);
@@ -65,9 +68,21 @@ export async function uploadPoints(points: Point[]) {
       // Only remove what was actually accepted; points queued during the await
       // stay in the buffer for the next iteration.
       buffer.splice(0, batch.length);
+      lastSuccessAt = Date.now();
     }
     await kv.removeItem(QUEUE_KEY);
-  } catch {
+  } catch (err) {
+    if (isApiError(err) && (err.status === 409 || err.status === 403 || err.status === 401)) {
+      // Server says rider is offline or unauthorized: clear stale points instead of
+      // re-queuing up to 300 points and repeating rejected uploads.
+      buffer.splice(0, buffer.length);
+      await kv.removeItem(QUEUE_KEY).catch(() => undefined);
+      const { data } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
+      if (err.status === 409 || err.status === 403 || !data.session) {
+        await stopTracking().catch(() => undefined);
+      }
+      return;
+    }
     await kv.setItem(QUEUE_KEY, JSON.stringify(buffer.slice(-MAX_QUEUE)));
   } finally {
     flushing = false;
@@ -94,14 +109,14 @@ export class BackgroundPermissionError extends Error {
 
 /**
  * Adaptive GPS. A fix every 5 s drains a budget phone in ~3.5 h; riders need a full shift.
- *  - idle   (online, waiting for an offer): every 30 s / 50 m, balanced accuracy — enough for
- *           dispatch, which only needs to know who is roughly near a restaurant.
+ *  - idle   (online, waiting for an offer): every 30 s (`distanceInterval: 0` so stationary
+ *           riders keep emitting heartbeats within the dispatch freshness window).
  *  - active (on a trip): every 10 s / 20 m, high accuracy — smooth live tracking for customers.
  */
 export type TrackingMode = 'idle' | 'active';
 
 const PROFILES: Record<TrackingMode, Pick<Location.LocationTaskOptions, 'accuracy' | 'timeInterval' | 'distanceInterval' | 'deferredUpdatesInterval'>> = {
-  idle: { accuracy: Location.Accuracy.Balanced, timeInterval: 30_000, distanceInterval: 50, deferredUpdatesInterval: 30_000 },
+  idle: { accuracy: Location.Accuracy.Balanced, timeInterval: 30_000, distanceInterval: 0, deferredUpdatesInterval: 30_000 },
   active: { accuracy: Location.Accuracy.High, timeInterval: 10_000, distanceInterval: 20, deferredUpdatesInterval: 10_000 },
 };
 const MODE_KEY = 'rider-tracking-mode';
@@ -124,7 +139,7 @@ async function promptBackgroundDisclosure(): Promise<boolean> {
   });
 }
 
-export async function startTracking(mode: TrackingMode = 'idle') {
+export async function ensureTrackingPermissions() {
   const fg = await Location.requestForegroundPermissionsAsync();
   if (fg.status !== 'granted') throw new BackgroundPermissionError();
 
@@ -135,6 +150,10 @@ export async function startTracking(mode: TrackingMode = 'idle') {
     const bg = await Location.requestBackgroundPermissionsAsync();
     if (bg.status !== 'granted') throw new BackgroundPermissionError();
   }
+}
+
+export async function startTracking(mode: TrackingMode = 'idle') {
+  await ensureTrackingPermissions();
 
   const running = await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK);
   if (running && (await kv.getItem(MODE_KEY)) === mode) return;
@@ -165,6 +184,17 @@ export async function setTrackingMode(mode: TrackingMode) {
 export async function stopTracking() {
   if (await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK)) await Location.stopLocationUpdatesAsync(LOCATION_TASK);
   await kv.removeItem(MODE_KEY);
+}
+
+/** Emits an immediate location heartbeat on resume/launch if no recent ping succeeded. */
+export async function syncCurrentLocation(minIntervalMs = 25_000): Promise<void> {
+  if (Date.now() - lastSuccessAt < minIntervalMs) return;
+  try {
+    const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+    await uploadPoints([toPoint(pos)]);
+  } catch {
+    // best effort; background task still runs
+  }
 }
 
 export async function currentPosition() {

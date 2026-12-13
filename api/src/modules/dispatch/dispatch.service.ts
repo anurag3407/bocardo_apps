@@ -29,6 +29,12 @@ const MAX_PICKUP_DISTANCE_M = 20_000;
 const attemptsKey = (orderId: string) => `dispatch:attempts:${orderId}`;
 const startLockKey = (orderId: string) => `lock:dispatch:${orderId}`;
 const assignLockKey = (orderId: string) => `lock:assign:${orderId}`;
+const retryPendingKey = (orderId: string) => `dispatch:retry-pending:${orderId}`;
+const failedCooldownKey = (orderId: string) => `dispatch:failed-cooldown:${orderId}`;
+const waitingCityKey = (cityId: string) => `dispatch:waiting:${cityId}`;
+const FAILED_RETRY_COOLDOWN_S = 180;
+
+export type DispatchTrigger = 'start' | 'retry' | 'watchdog' | 'wake';
 
 /**
  * Sequential-offer dispatch: one rider at a time gets a short-lived offer; on reject or
@@ -48,7 +54,7 @@ export class DispatchService {
     private readonly config: DispatchConfigService,
   ) {}
 
-  async start(orderId: string): Promise<void> {
+  async start(orderId: string, trigger: DispatchTrigger = 'start'): Promise<void> {
     // One dispatcher per order at a time, across all API instances. A cache
     // outage must not stop dispatch entirely; the offer transaction below
     // re-checks under a Postgres advisory lock either way.
@@ -60,76 +66,146 @@ export class DispatchService {
     }
     if (!acquired) return;
     try {
-      await this.dispatchOnce(orderId);
+      await this.dispatchOnce(orderId, trigger);
     } finally {
       await this.kv.del(startLockKey(orderId)).catch(() => undefined);
     }
   }
 
-  private async dispatchOnce(orderId: string) {
-    const order = await this.db
-      .selectFrom('orders')
-      .selectAll()
-      .where('id', '=', orderId)
-      .executeTakeFirst();
-    if (!order || order.rider_id || !DISPATCHABLE.includes(order.status as never)) return;
+  private async dispatchOnce(orderId: string, trigger: DispatchTrigger) {
+    const [order, liveOffer] = await Promise.all([
+      this.db.selectFrom('orders').selectAll().where('id', '=', orderId).executeTakeFirst(),
+      this.db
+        .selectFrom('rider_offers')
+        .select('id')
+        .where('order_id', '=', orderId)
+        .where('status', '=', 'pending')
+        .where('expires_at', '>', new Date())
+        .executeTakeFirst(),
+    ]);
+    if (!order || order.rider_id || !DISPATCHABLE.includes(order.status as never) || liveOffer) {
+      if (order?.rider_id || (order && !DISPATCHABLE.includes(order.status as never))) {
+        await this.kv.del(retryPendingKey(orderId), failedCooldownKey(orderId)).catch(() => undefined);
+      }
+      return;
+    }
     if (!['UNASSIGNED', 'SEARCHING', 'FAILED'].includes(order.dispatch_status)) return;
 
-    const liveOffer = await this.db
-      .selectFrom('rider_offers')
-      .select('id')
-      .where('order_id', '=', orderId)
-      .where('status', '=', 'pending')
-      .where('expires_at', '>', new Date())
-      .executeTakeFirst();
-    if (liveOffer) return;
+    // A delayed dispatch.start (from ACCEPTED / extendPrep) must not bypass an active retry loop.
+    if (trigger === 'start' && order.dispatch_status !== 'UNASSIGNED') return;
+    if (trigger === 'watchdog' && order.dispatch_status === 'SEARCHING') {
+      const pending = await this.kv.get(retryPendingKey(orderId)).catch(() => null);
+      if (pending) return;
+    }
+    if (trigger === 'watchdog' && order.dispatch_status === 'FAILED') {
+      const cooling = await this.kv.get(failedCooldownKey(orderId)).catch(() => null);
+      if (cooling) return;
+    }
+    if (trigger === 'retry' || trigger === 'wake') {
+      await this.kv.del(retryPendingKey(orderId), failedCooldownKey(orderId)).catch(() => undefined);
+    }
 
     const cfg = await this.config.get();
+    if (order.dispatch_status === 'FAILED') {
+      // Check candidate availability silently before flipping FAILED -> SEARCHING so
+      // an empty rider pool never loops FAILED -> SEARCHING -> FAILED or spams pushes.
+      const maxRadius = cfg.radiiMeters[cfg.radiiMeters.length - 1];
+      const candidates = await this.findCandidates(order, maxRadius);
+      if (!candidates.length) {
+        await Promise.all([
+          this.kv
+            .set(failedCooldownKey(orderId), 1, { ttlSeconds: FAILED_RETRY_COOLDOWN_S })
+            .catch(() => undefined),
+          this.kv.set(waitingCityKey(order.city_id), 1, { ttlSeconds: 3600 }).catch(() => undefined),
+        ]);
+        return;
+      }
+      await this.offerBest(order, candidates, cfg.maxAttempts, cfg.offerTimeoutSeconds);
+      return;
+    }
+
     const attempt = await this.kv.incr(attemptsKey(orderId), 6 * 60 * 60);
     const radius = cfg.radiiMeters[Math.min(attempt - 1, cfg.radiiMeters.length - 1)];
-
-    if (order.dispatch_status !== 'SEARCHING') {
-      await this.workflow.run((tx) =>
-        this.workflow.setDispatch(tx, {
-          orderId,
-          to: 'SEARCHING',
-          actor: SYSTEM,
-          metadata: { attempt },
-        }),
-      );
-    }
 
     const candidates = await this.findCandidates(order, radius);
     if (!candidates.length) {
       if (attempt >= cfg.maxAttempts) {
         this.logger.warn(`dispatch failed for ${order.short_code} after ${attempt} attempts`);
-        await this.workflow.run((tx) =>
-          this.workflow.setDispatch(tx, {
+        await this.workflow.run(async (tx) => {
+          const searching =
+            order.dispatch_status === 'UNASSIGNED'
+              ? await this.workflow.setDispatch(tx, {
+                  orderId,
+                  to: 'SEARCHING',
+                  actor: SYSTEM,
+                  metadata: { attempt },
+                })
+              : undefined;
+          await this.workflow.setDispatch(tx, {
             orderId,
             to: 'FAILED',
             from: ['SEARCHING'],
             actor: SYSTEM,
+            lockedOrder: searching,
             metadata: { attempt },
-          }),
-        );
+          });
+        });
+        await Promise.all([
+          this.kv
+            .set(failedCooldownKey(orderId), 1, { ttlSeconds: FAILED_RETRY_COOLDOWN_S })
+            .catch(() => undefined),
+          this.kv.set(waitingCityKey(order.city_id), 1, { ttlSeconds: 3600 }).catch(() => undefined),
+          this.kv.del(retryPendingKey(orderId)).catch(() => undefined),
+        ]);
         return;
       }
-      await this.workflow.run((tx) =>
-        this.outbox.enqueue(tx, 'job.schedule', {
+      await Promise.all([
+        this.kv
+          .set(retryPendingKey(orderId), 1, { ttlSeconds: cfg.retryDelaySeconds + 30 })
+          .catch(() => undefined),
+        this.kv.set(waitingCityKey(order.city_id), 1, { ttlSeconds: 3600 }).catch(() => undefined),
+      ]);
+      await this.workflow.run(async (tx) => {
+        if (order.dispatch_status === 'UNASSIGNED') {
+          await this.workflow.setDispatch(tx, {
+            orderId,
+            to: 'SEARCHING',
+            actor: SYSTEM,
+            metadata: { attempt },
+          });
+        } else {
+          // Bump updated_at alongside scheduling retry so watchdog falls back cleanly if Redis loses state.
+          await tx
+            .updateTable('orders')
+            .set({ updated_at: new Date() })
+            .where('id', '=', orderId)
+            .execute();
+        }
+        await this.outbox.enqueue(tx, 'job.schedule', {
           name: 'dispatch.retry',
           payload: { orderId },
           delaySeconds: cfg.retryDelaySeconds,
           dedupeId: `dispatch-retry-${orderId}-${attempt}`,
-        }),
-      );
+        });
+      });
       return;
     }
 
+    await this.offerBest(order, candidates, attempt, cfg.offerTimeoutSeconds);
+  }
+
+  private async offerBest(
+    order: Order,
+    candidates: DispatchCandidate[],
+    attempt: number,
+    offerTimeoutSeconds: number,
+  ) {
+    const orderId = order.id;
     const [best] = rankCandidates(candidates);
     // Never price a pickup leg from a stale cross-city position.
     const pickupDistanceM = Math.min(best.distanceToRestaurantM, MAX_PICKUP_DISTANCE_M);
     const payoutPaise = riderPayoutPaise(order.distance_m + pickupDistanceM, attempt);
-    const expiresAt = new Date(Date.now() + cfg.offerTimeoutSeconds * 1000);
+    const expiresAt = new Date(Date.now() + offerTimeoutSeconds * 1000);
     const restaurant = await this.db
       .selectFrom('restaurants')
       .select(['name', 'address_line'])
@@ -155,6 +231,16 @@ export class DispatchService {
         !['UNASSIGNED', 'SEARCHING', 'FAILED'].includes(fresh.dispatch_status)
       )
         return;
+
+      if (fresh.dispatch_status !== 'SEARCHING') {
+        await this.workflow.setDispatch(tx, {
+          orderId,
+          to: 'SEARCHING',
+          actor: SYSTEM,
+          lockedOrder: fresh,
+          metadata: { attempt },
+        });
+      }
 
       const offer = await tx
         .insertInto('rider_offers')
@@ -195,25 +281,36 @@ export class DispatchService {
         collectPaise: order.payment_method === 'cod' ? order.total_paise : 0,
         expiresAt: expiresAt.toISOString(),
       };
-      await this.outbox.enqueue(tx, 'realtime.publish', {
-        messages: [{ topic: topics.rider(best.riderId), event: 'offer', payload }],
-      });
-      await this.outbox.enqueue(tx, 'push.user', {
-        userId: best.riderId,
-        app: 'rider',
-        message: {
-          title: `New delivery · ₹${Math.round(payoutPaise / 100)}`,
-          body: `Pickup from ${restaurant.name} · ${(best.distanceToRestaurantM / 1000).toFixed(1)} km away`,
-          channel: 'offers',
-          data: { type: 'offer', offerId: offer.id, orderId },
+      await this.outbox.enqueueBatch(tx, [
+        {
+          topic: 'realtime.publish',
+          payload: {
+            messages: [{ topic: topics.rider(best.riderId), event: 'offer', payload }],
+          },
         },
-      });
-      await this.outbox.enqueue(tx, 'job.schedule', {
-        name: 'dispatch.offer-timeout',
-        payload: { offerId: offer.id },
-        delaySeconds: cfg.offerTimeoutSeconds + 2,
-        dedupeId: `offer-timeout-${offer.id}`,
-      });
+        {
+          topic: 'push.user',
+          payload: {
+            userId: best.riderId,
+            app: 'rider',
+            message: {
+              title: `New delivery · ₹${Math.round(payoutPaise / 100)}`,
+              body: `Pickup from ${restaurant.name} · ${(best.distanceToRestaurantM / 1000).toFixed(1)} km away`,
+              channel: 'offers',
+              data: { type: 'offer', offerId: offer.id, orderId },
+            },
+          },
+        },
+        {
+          topic: 'job.schedule',
+          payload: {
+            name: 'dispatch.offer-timeout',
+            payload: { offerId: offer.id },
+            delaySeconds: offerTimeoutSeconds + 2,
+            dedupeId: `offer-timeout-${offer.id}`,
+          },
+        },
+      ]);
     });
   }
 
@@ -301,10 +398,15 @@ export class DispatchService {
           actor: { type: 'rider', id: riderId },
           patch: { rider_id: riderId },
           metadata: { offerId },
+          lockedOrder: locked,
         });
       });
-      await this.pool.markBusy(riderId, order.city_id);
-      await this.kv.del(attemptsKey(order.id)).catch(() => undefined);
+      await Promise.all([
+        this.pool.markBusy(riderId, order.city_id),
+        this.kv
+          .del(attemptsKey(order.id), retryPendingKey(order.id), failedCooldownKey(order.id))
+          .catch(() => undefined),
+      ]);
       return order;
     } catch (err) {
       // The transaction rolled back the offer status write; persist it outside
@@ -338,7 +440,7 @@ export class DispatchService {
       .executeTakeFirst();
     if (!updated) throw AppError.conflict('OFFER_EXPIRED', 'This offer is no longer active');
     this.logger.debug(`offer ${offerId} rejected: ${reason ?? 'no reason'}`);
-    await this.start(updated.order_id);
+    await this.start(updated.order_id, 'retry');
   }
 
   async expireOffer(offerId: string) {
@@ -349,7 +451,7 @@ export class DispatchService {
       .where('status', '=', 'pending')
       .returning('order_id')
       .executeTakeFirst();
-    if (updated) await this.start(updated.order_id);
+    if (updated) await this.start(updated.order_id, 'retry');
   }
 
   /** Takes the order away from its rider (offline, stuck, or by ops) and searches again. */
@@ -391,8 +493,10 @@ export class DispatchService {
       return { riderId: order.rider_id, cityId: order.city_id };
     });
     if (previous) await this.releaseRider(previous.riderId, previous.cityId);
-    await this.kv.del(attemptsKey(orderId));
-    await this.start(orderId);
+    await this.kv
+      .del(attemptsKey(orderId), retryPendingKey(orderId), failedCooldownKey(orderId))
+      .catch(() => undefined);
+    await this.start(orderId, 'retry');
   }
 
   /** Order finished or cancelled: close offers and free the rider. Idempotent. */
@@ -409,7 +513,9 @@ export class DispatchService {
       .where('order_id', '=', orderId)
       .where('status', '=', 'pending')
       .execute();
-    await this.kv.del(attemptsKey(orderId));
+    await this.kv
+      .del(attemptsKey(orderId), retryPendingKey(orderId), failedCooldownKey(orderId))
+      .catch(() => undefined);
     if (!order.rider_id) return;
     await this.db
       .updateTable('riders')
@@ -420,28 +526,47 @@ export class DispatchService {
     await this.releaseRider(order.rider_id, order.city_id);
   }
 
+  /** Re-runs dispatch for waiting orders in a city once a rider comes online or frees up. */
+  async wakeCity(cityId: string): Promise<void> {
+    const hasWaiting = await this.kv.get(waitingCityKey(cityId)).catch(() => '1');
+    if (!hasWaiting) return;
+    const waiting = await this.db
+      .selectFrom('orders as o')
+      .select('o.id')
+      .where('o.city_id', '=', cityId)
+      .where('o.rider_id', 'is', null)
+      .where('o.status', 'in', ['ACCEPTED', 'READY'])
+      .where('o.dispatch_status', 'in', ['SEARCHING', 'FAILED'])
+      .orderBy('o.created_at', 'asc')
+      .limit(5)
+      .execute();
+    if (!waiting.length) {
+      await this.kv.del(waitingCityKey(cityId)).catch(() => undefined);
+      return;
+    }
+    for (const { id } of waiting) {
+      await this.start(id, 'wake').catch((e) =>
+        this.logger.warn(`wake ${id} failed: ${(e as Error).message}`),
+      );
+    }
+  }
+
   private async releaseRider(riderId: string, cityId: string) {
     const rider = await this.db
       .selectFrom('riders')
       .select(['is_online', 'current_order_id'])
       .where('id', '=', riderId)
       .executeTakeFirst();
-    if (rider?.is_online && !rider.current_order_id) await this.pool.markIdle(riderId, cityId);
+    if (rider?.is_online && !rider.current_order_id) {
+      await this.pool.markIdle(riderId, cityId);
+      await this.wakeCity(cityId).catch(() => undefined);
+    }
   }
 
   private async findCandidates(order: Order, radiusM: number): Promise<DispatchCandidate[]> {
     const pickup = { lat: order.pickup_lat, lng: order.pickup_lng };
-    const offered = new Set(
-      (
-        await this.db
-          .selectFrom('rider_offers')
-          .select('rider_id')
-          .where('order_id', '=', order.id)
-          .execute()
-      ).map((r) => r.rider_id),
-    );
 
-    let ids: string[];
+    let nearbyIds: string[] | null = null;
     try {
       const [hits, idle] = await Promise.all([
         this.kv.geoSearch(
@@ -454,38 +579,13 @@ export class DispatchService {
         this.kv.smembers(trackingKeys.idleRiders(order.city_id)),
       ]);
       const idleSet = new Set(idle);
-      ids = hits.map((h) => h.member).filter((id) => idleSet.has(id) && !offered.has(id));
+      nearbyIds = hits.map((h) => h.member).filter((id) => idleSet.has(id));
+      if (!nearbyIds.length) return [];
     } catch (err) {
-      // Redis outage: fall back to last persisted positions in Postgres
       this.logger.warn(`geo index unavailable, using database fallback: ${(err as Error).message}`);
-      const rows = await this.db
-        .selectFrom('riders as r')
-        .innerJoin('profiles as p', 'p.id', 'r.id')
-        .select(['r.id', 'r.last_lat', 'r.last_lng'])
-        .where('r.city_id', '=', order.city_id)
-        .where('r.is_online', '=', true)
-        .where('r.current_order_id', 'is', null)
-        .where('p.is_blocked', '=', false)
-        .where('r.last_seen_at', '>', new Date(Date.now() - LOCATION_FRESH_MS))
-        .execute();
-      ids = rows
-        .flatMap((r) =>
-          r.last_lat !== null && r.last_lng !== null
-            ? [
-                {
-                  id: r.id,
-                  distanceM: haversineMeters(pickup, { lat: r.last_lat, lng: r.last_lng }),
-                },
-              ]
-            : [],
-        )
-        .filter((r) => r.distanceM <= radiusM && !offered.has(r.id))
-        .sort((a, b) => a.distanceM - b.distanceM)
-        .map((r) => r.id);
     }
-    if (!ids.length) return [];
 
-    let q = this.db
+    let baseQ = this.db
       .selectFrom('riders as r')
       .innerJoin('profiles as p', 'p.id', 'r.id')
       .select([
@@ -498,20 +598,48 @@ export class DispatchService {
         'r.last_lng',
         'r.last_seen_at',
       ])
-      .where('r.id', 'in', ids)
       .where('r.city_id', '=', order.city_id)
       .where('r.is_online', '=', true)
       .where('r.kyc_status', '=', 'approved')
       .where('r.current_order_id', 'is', null)
       .where('p.is_blocked', '=', false);
-    // riders already holding too much cash cannot take more COD orders
     if (order.payment_method === 'cod')
-      q = q.where(sql<boolean>`cash_in_hand_paise + ${order.total_paise} <= cash_limit_paise`);
-    // the filters above run on everyone; only the nearest eligible riders cost Redis reads
-    const nearestFirst = new Map(ids.map((id, i) => [id, i]));
-    const riders = (await q.execute())
-      .sort((a, b) => nearestFirst.get(a.id)! - nearestFirst.get(b.id)!)
-      .slice(0, LOCATED_POOL);
+      baseQ = baseQ.where(sql<boolean>`cash_in_hand_paise + ${order.total_paise} <= cash_limit_paise`);
+
+    const [offeredRows, candidateRows] = await Promise.all([
+      this.db
+        .selectFrom('rider_offers')
+        .select('rider_id')
+        .where('order_id', '=', order.id)
+        .execute(),
+      nearbyIds !== null
+        ? baseQ.where('r.id', 'in', nearbyIds).execute()
+        : baseQ.where('r.last_seen_at', '>', new Date(Date.now() - LOCATION_FRESH_MS)).execute(),
+    ]);
+    const offered = new Set(offeredRows.map((r) => r.rider_id));
+    let riders: typeof candidateRows;
+    if (nearbyIds !== null) {
+      const ids = nearbyIds.filter((id) => !offered.has(id));
+      if (!ids.length) return [];
+      const nearestFirst = new Map(ids.map((id, i) => [id, i]));
+      riders = candidateRows
+        .filter((r) => !offered.has(r.id))
+        .sort((a, b) => nearestFirst.get(a.id)! - nearestFirst.get(b.id)!)
+        .slice(0, LOCATED_POOL);
+    } else {
+      // Redis outage: fall back to last persisted positions in Postgres
+      riders = candidateRows
+        .flatMap((r) =>
+          r.last_lat !== null && r.last_lng !== null && !offered.has(r.id)
+            ? [{ rider: r, distanceM: haversineMeters(pickup, { lat: r.last_lat, lng: r.last_lng }) }]
+            : [],
+        )
+        .filter((r) => r.distanceM <= radiusM)
+        .sort((a, b) => a.distanceM - b.distanceM)
+        .slice(0, LOCATED_POOL)
+        .map((r) => r.rider);
+    }
+    if (!riders.length) return [];
 
     // one Redis command for every candidate's position and idle time; Redis down → DB fallback
     const snapshots = await this.pool

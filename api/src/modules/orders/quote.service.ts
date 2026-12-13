@@ -36,8 +36,8 @@ export interface StoredQuote {
 const QUOTE_TTL_S = 5 * 60;
 /** Road ÷ radius above this means a river or highway separates the two points. */
 const MAX_ROAD_TO_RADIUS_RATIO = 2.5;
-/** COD orders above this need online payment (fraud / rider cash risk). */
-export const COD_LIMIT_PAISE = 300_000;
+/** COD orders above this need online payment (must stay <= default rider cash_limit_paise = ₹2,000). */
+export const COD_LIMIT_PAISE = 200_000;
 
 const quoteKey = (id: string) => `quote:${id}`;
 const quoteUsedKey = (id: string) => `quote-used:${id}`;

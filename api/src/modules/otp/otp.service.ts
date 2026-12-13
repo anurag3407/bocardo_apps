@@ -3,7 +3,7 @@ import type { App } from 'firebase-admin/app';
 import { getAppCheck } from 'firebase-admin/app-check';
 import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
 import { sql } from 'kysely';
-import { randomBytes } from 'node:crypto';
+import { createHmac } from 'node:crypto';
 import { AppError } from '../../common/errors/app-error';
 import { ENV, type Env } from '../../config/env';
 import { DB, type Db } from '../../infra/database/database';
@@ -180,11 +180,12 @@ export class OtpService {
 
     const digits = parsed.phone;
     const e164 = `+${digits}`;
-    const password = randomBytes(32).toString('base64url');
-    const isSecretKey = this.env.SUPABASE_SERVICE_ROLE_KEY.startsWith('sb_secret_');
+    const password = `${createHmac('sha256', this.env.APP_SECRET).update(`supabase-phone-session:${e164}`).digest('base64url')}Aa1!`;
+    const serviceRoleKey = this.env.SUPABASE_SERVICE_ROLE_KEY;
+    const isSecretKey = serviceRoleKey.startsWith('sb_secret_');
     const adminHeaders: Record<string, string> = {
-      apikey: this.env.SUPABASE_SERVICE_ROLE_KEY,
-      ...(isSecretKey ? {} : { Authorization: `Bearer ${this.env.SUPABASE_SERVICE_ROLE_KEY}` }),
+      apikey: serviceRoleKey,
+      ...(isSecretKey ? {} : { Authorization: `Bearer ${serviceRoleKey}` }),
       'Content-Type': 'application/json',
     };
 
@@ -213,7 +214,34 @@ export class OtpService {
       }
     }
 
-    if (userId) {
+    const grantSession = async () => {
+      const tokenRes = await fetch(
+        `${this.env.SUPABASE_URL}/auth/v1/token?grant_type=password`,
+        {
+          method: 'POST',
+          headers: {
+            apikey: serviceRoleKey,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ phone: e164, password }),
+          signal: AbortSignal.timeout(8000),
+        },
+      );
+      const tokenBody = (await tokenRes.json().catch(() => null)) as {
+        access_token?: string;
+        refresh_token?: string;
+        error_description?: string;
+        msg?: string;
+      } | null;
+      return { tokenRes, tokenBody };
+    };
+
+    let { tokenRes, tokenBody } = await grantSession();
+
+    // Only update password for an existing account whose stored password isn't aligned yet
+    // (legacy account / unconfirmed phone). Avoiding PUT /admin/users on normal logins keeps
+    // active sessions across Partner, Rider, and Customer apps valid.
+    if ((!tokenRes.ok || !tokenBody?.access_token || !tokenBody.refresh_token) && userId) {
       const updateRes = await fetch(`${this.env.SUPABASE_URL}/auth/v1/admin/users/${userId}`, {
         method: 'PUT',
         headers: adminHeaders,
@@ -224,23 +252,9 @@ export class OtpService {
         const msg = await updateRes.text().catch(() => String(updateRes.status));
         throw new Error(`supabase admin updateUser failed: ${msg}`);
       }
+      ({ tokenRes, tokenBody } = await grantSession());
     }
 
-    const tokenRes = await fetch(`${this.env.SUPABASE_URL}/auth/v1/token?grant_type=password`, {
-      method: 'POST',
-      headers: {
-        apikey: this.env.SUPABASE_SERVICE_ROLE_KEY,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ phone: e164, password }),
-      signal: AbortSignal.timeout(8000),
-    });
-    const tokenBody = (await tokenRes.json().catch(() => null)) as {
-      access_token?: string;
-      refresh_token?: string;
-      error_description?: string;
-      msg?: string;
-    } | null;
     if (!tokenRes.ok || !tokenBody?.access_token || !tokenBody.refresh_token) {
       throw new Error(
         `supabase session grant failed: ${tokenBody?.error_description ?? tokenBody?.msg ?? tokenRes.status}`,

@@ -1,7 +1,5 @@
-import { useEffect } from 'react';
-import { AppState } from 'react-native';
 import Constants from 'expo-constants';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { httpClient } from '../api/http-client';
 import { env } from '../config/env';
 
@@ -24,20 +22,12 @@ export function isOlder(current: string, target: string): boolean {
   return false;
 }
 
-/** Remote config + in-app / forced-update check, fetched on launch and foreground. */
+/** Remote config + in-app / forced-update check, fetched on launch and foreground when stale. */
 export function useAppConfig() {
-  const queryClient = useQueryClient();
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') void queryClient.invalidateQueries({ queryKey: ['app-config', env.app] });
-    });
-    return () => sub.remove();
-  }, [queryClient]);
-
   const query = useQuery({
     queryKey: ['app-config', env.app],
     queryFn: () => httpClient<AppConfig>(`/app-config/${env.app}`),
-    staleTime: 2 * 60_000,
+    staleTime: 10 * 60_000,
     refetchOnWindowFocus: true,
   });
 

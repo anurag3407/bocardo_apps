@@ -1,7 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { AppError } from '../../common/errors/app-error';
 import { iso, parseIsoDateOnly } from '../../common/http/schemas';
-import { DB, type Db } from '../../infra/database/database';
+import { DB, type Db, type Tx } from '../../infra/database/database';
+import type { Order } from '../../infra/database/db.types';
 import { RealtimePublisher, topics } from '../../infra/realtime/realtime-publisher';
 import { StorageService } from '../../infra/storage/storage.service';
 import { AuditService } from '../../platform/audit/audit.service';
@@ -10,7 +11,6 @@ import { DispatchService } from '../dispatch/dispatch.service';
 import { RiderPool } from '../dispatch/rider-pool.service';
 import { verifyDeliveryOtp } from '../orders/domain/delivery-otp';
 import { ACTIVE_ORDER_STATUSES } from '../orders/domain/order-state-machine';
-import { OrderReader } from '../orders/order-reader.service';
 import { OrderWorkflow } from '../orders/order-workflow.service';
 import { UsersService } from '../users/users.service';
 import { ZonesService } from '../zones/zones.service';
@@ -36,7 +36,6 @@ export class RidersService {
     private readonly pool: RiderPool,
     private readonly dispatch: DispatchService,
     private readonly workflow: OrderWorkflow,
-    private readonly reader: OrderReader,
     private readonly realtime: RealtimePublisher,
     private readonly audit: AuditService,
     private readonly config: AppConfigService,
@@ -326,6 +325,9 @@ export class RidersService {
       { lat, lng, heading: null, speedMps: null, at: new Date().toISOString() },
       rider.current_order_id !== null,
     );
+    if (rider.current_order_id === null) {
+      void this.dispatch.wakeCity(zone.city_id).catch(() => undefined);
+    }
     return this.profile(riderId);
   }
 
@@ -400,7 +402,7 @@ export class RidersService {
 
   async acceptOffer(riderId: string, offerId: string) {
     const order = await this.dispatch.acceptOffer(riderId, offerId);
-    return this.orderView(riderId, order.id);
+    return this.orderView(riderId, order.id, order);
   }
 
   rejectOffer(riderId: string, offerId: string, reason?: string) {
@@ -420,69 +422,130 @@ export class RidersService {
 
   async history(riderId: string, cursor: string | undefined, limit: number) {
     let q = this.db
-      .selectFrom('orders')
-      .select(['id', 'created_at'])
-      .where('rider_id', '=', riderId)
-      .orderBy('created_at', 'desc')
+      .selectFrom('orders as o')
+      .innerJoin('restaurants as r', 'r.id', 'o.restaurant_id')
+      .selectAll('o')
+      .select([
+        'r.id as rest_id',
+        'r.name as rest_name',
+        'r.phone as rest_phone',
+        'r.address_line as rest_address_line',
+        'r.lat as rest_lat',
+        'r.lng as rest_lng',
+      ])
+      .where('o.rider_id', '=', riderId)
+      .orderBy('o.created_at', 'desc')
       .limit(limit + 1);
-    if (cursor) q = q.where('created_at', '<', new Date(cursor));
+    if (cursor) q = q.where('o.created_at', '<', new Date(cursor));
     const rows = await q.execute();
     const page = rows.slice(0, limit);
+    if (!page.length) return { items: [], nextCursor: null };
+
+    const orderIds = page.map((r) => r.id);
+    const [itemRows, offerRows, delivery] = await Promise.all([
+      this.db
+        .selectFrom('order_items')
+        .select(['order_id', 'name', 'variant_name', 'quantity'])
+        .where('order_id', 'in', orderIds)
+        .execute(),
+      this.db
+        .selectFrom('rider_offers')
+        .select(['order_id', 'payout_paise'])
+        .where('order_id', 'in', orderIds)
+        .where('rider_id', '=', riderId)
+        .where('status', '=', 'accepted')
+        .execute(),
+      this.deliveryConfig(),
+    ]);
+
+    const itemsByOrder = new Map<
+      string,
+      { name: string; variant_name: string | null; quantity: number }[]
+    >();
+    for (const item of itemRows) {
+      const list = itemsByOrder.get(item.order_id) ?? [];
+      list.push(item);
+      itemsByOrder.set(item.order_id, list);
+    }
+    const payoutByOrder = new Map(offerRows.map((o) => [o.order_id, o.payout_paise]));
+
     return {
-      items: await Promise.all(page.map((r) => this.orderView(riderId, r.id))),
+      items: page.map((row) =>
+        this.toRiderOrderDto(
+          row,
+          {
+            id: row.rest_id,
+            name: row.rest_name,
+            phone: row.rest_phone,
+            address_line: row.rest_address_line,
+            lat: row.rest_lat,
+            lng: row.rest_lng,
+          },
+          itemsByOrder.get(row.id) ?? [],
+          payoutByOrder.get(row.id) ?? 0,
+          delivery.proofPhotoRequired,
+        ),
+      ),
       nextCursor: rows.length > limit ? page[page.length - 1].created_at.toISOString() : null,
     };
   }
 
   // ── Trip actions ──────────────────────────────────────────────────────────
   async arrivedAtRestaurant(riderId: string, orderId: string) {
-    await this.assertAssigned(riderId, orderId);
-    await this.workflow.run((tx) =>
-      this.workflow.setDispatch(tx, {
+    const updated = await this.workflow.run(async (tx) => {
+      const locked = await this.lockAssigned(tx, riderId, orderId);
+      return this.workflow.setDispatch(tx, {
         orderId,
         to: 'AT_RESTAURANT',
         from: ['ASSIGNED'],
         actor: { type: 'rider', id: riderId },
-      }),
-    );
-    return this.orderView(riderId, orderId);
+        lockedOrder: locked,
+      });
+    });
+    return this.orderView(riderId, orderId, updated);
   }
 
   async pickedUp(riderId: string, orderId: string) {
-    await this.assertAssigned(riderId, orderId);
-    await this.workflow.run(async (tx) => {
+    const updated = await this.workflow.run(async (tx) => {
+      const locked = await this.lockAssigned(tx, riderId, orderId);
       const actor = { type: 'rider' as const, id: riderId };
-      await this.workflow.transition(tx, {
+      const transitioned = await this.workflow.transition(tx, {
         orderId,
         to: 'PICKED_UP',
         from: ['ACCEPTED', 'READY'],
         actor,
+        lockedOrder: locked,
       });
-      await this.workflow.setDispatch(tx, {
+      return this.workflow.setDispatch(tx, {
         orderId,
         to: 'PICKED',
         from: ['ASSIGNED', 'AT_RESTAURANT'],
         actor,
+        lockedOrder: transitioned,
       });
     });
-    return this.orderView(riderId, orderId);
+    return this.orderView(riderId, orderId, updated);
   }
 
   async arrivedAtDrop(riderId: string, orderId: string) {
-    await this.assertAssigned(riderId, orderId);
-    await this.workflow.run((tx) =>
-      this.workflow.setDispatch(tx, {
+    const updated = await this.workflow.run(async (tx) => {
+      const locked = await this.lockAssigned(tx, riderId, orderId);
+      return this.workflow.setDispatch(tx, {
         orderId,
         to: 'AT_DROP',
         from: ['PICKED'],
         actor: { type: 'rider', id: riderId },
-      }),
-    );
-    return this.orderView(riderId, orderId);
+        lockedOrder: locked,
+      });
+    });
+    return this.orderView(riderId, orderId, updated);
   }
 
   async deliver(riderId: string, orderId: string, otp: string, proof?: DeliveryProofInput) {
-    const order = await this.assertAssigned(riderId, orderId);
+    const [order, delivery] = await Promise.all([
+      this.assertAssigned(riderId, orderId),
+      this.deliveryConfig(),
+    ]);
     if (!verifyDeliveryOtp(order.delivery_otp_hash, orderId, otp)) {
       throw AppError.unprocessable(
         'OTP_MISMATCH',
@@ -493,11 +556,11 @@ export class RidersService {
       riderId,
       orderId,
       proof,
-      (await this.deliveryConfig()).proofPhotoRequired,
+      delivery.proofPhotoRequired,
     );
-    await this.workflow.run(async (tx) => {
+    const updated = await this.workflow.run(async (tx) => {
       const actor = { type: 'rider' as const, id: riderId };
-      await this.workflow.transition(tx, {
+      const transitioned = await this.workflow.transition(tx, {
         orderId,
         to: 'DELIVERED',
         from: ['PICKED_UP'],
@@ -507,14 +570,22 @@ export class RidersService {
           ...(order.payment_method === 'cod' ? { payment_status: 'captured' as const } : {}),
         },
       });
-      await this.workflow.setDispatch(tx, {
+      const done = await this.workflow.setDispatch(tx, {
         orderId,
         to: 'DONE',
         from: ['PICKED', 'AT_DROP'],
         actor,
+        lockedOrder: transitioned,
       });
+      await tx
+        .updateTable('riders')
+        .set({ current_order_id: null })
+        .where('id', '=', riderId)
+        .where('current_order_id', '=', orderId)
+        .execute();
+      return done;
     });
-    return this.orderView(riderId, orderId);
+    return this.orderView(riderId, orderId, updated);
   }
 
   async undeliverable(
@@ -523,19 +594,22 @@ export class RidersService {
     reason: string,
     proof?: DeliveryProofInput,
   ) {
-    const order = await this.assertAssigned(riderId, orderId);
+    const [order, arrived, delivery] = await Promise.all([
+      this.assertAssigned(riderId, orderId),
+      this.db
+        .selectFrom('order_events')
+        .select('created_at')
+        .where('order_id', '=', orderId)
+        .where('event', '=', 'DISPATCH_AT_DROP')
+        .orderBy('id', 'desc')
+        .executeTakeFirst(),
+      this.deliveryConfig(),
+    ]);
     if (order.dispatch_status !== 'AT_DROP')
       throw AppError.conflict(
         'NOT_AT_DROP',
         'Mark yourself arrived at the customer location first',
       );
-    const arrived = await this.db
-      .selectFrom('order_events')
-      .select('created_at')
-      .where('order_id', '=', orderId)
-      .where('event', '=', 'DISPATCH_AT_DROP')
-      .orderBy('id', 'desc')
-      .executeTakeFirst();
     if (arrived && Date.now() - arrived.created_at.getTime() < DOORSTEP_WAIT_MS) {
       const minutes = Math.ceil(
         (DOORSTEP_WAIT_MS - (Date.now() - arrived.created_at.getTime())) / 60_000,
@@ -550,20 +624,32 @@ export class RidersService {
       riderId,
       orderId,
       proof,
-      (await this.deliveryConfig()).proofPhotoRequired,
+      delivery.proofPhotoRequired,
     );
-    await this.workflow.run(async (tx) => {
+    const updated = await this.workflow.run(async (tx) => {
       const actor = { type: 'rider' as const, id: riderId };
-      await this.workflow.transition(tx, {
+      const transitioned = await this.workflow.transition(tx, {
         orderId,
         to: 'UNDELIVERED',
         from: ['PICKED_UP'],
         actor,
         patch: { ...proofPatch, cancel_reason: reason, cancelled_by: 'rider' },
       });
-      await this.workflow.setDispatch(tx, { orderId, to: 'DONE', actor });
+      const done = await this.workflow.setDispatch(tx, {
+        orderId,
+        to: 'DONE',
+        actor,
+        lockedOrder: transitioned,
+      });
+      await tx
+        .updateTable('riders')
+        .set({ current_order_id: null })
+        .where('id', '=', riderId)
+        .where('current_order_id', '=', orderId)
+        .execute();
+      return done;
     });
-    return this.orderView(riderId, orderId);
+    return this.orderView(riderId, orderId, updated);
   }
 
   deliveryConfig() {
@@ -656,47 +742,119 @@ export class RidersService {
     return order;
   }
 
-  async orderView(riderId: string, orderId: string): Promise<RiderOrderDto> {
-    const full = await this.reader.loadFull(orderId);
-    if (full.order.rider_id !== riderId) throw AppError.notFound('Order');
-    const { order } = full;
+  private async lockAssigned(tx: Tx, riderId: string, orderId: string): Promise<Order> {
+    const order = await this.workflow.lock(tx, orderId);
+    if (order.rider_id !== riderId) throw AppError.notFound('Order');
+    return order;
+  }
+
+  private toRiderOrderDto(
+    order: Pick<
+      Order,
+      | 'id'
+      | 'short_code'
+      | 'status'
+      | 'dispatch_status'
+      | 'delivery_address'
+      | 'payment_method'
+      | 'total_paise'
+      | 'tip_paise'
+      | 'customer_note'
+      | 'ready_at'
+      | 'estimated_delivery_at'
+      | 'created_at'
+      | 'delivered_at'
+    >,
+    restaurant: {
+      id: string;
+      name: string;
+      phone: string | null;
+      address_line: string;
+      lat: number;
+      lng: number;
+    },
+    items: { name: string; variant_name: string | null; quantity: number }[],
+    offerPayoutPaise: number,
+    proofPhotoRequired: boolean,
+  ): RiderOrderDto {
     const active = ACTIVE_ORDER_STATUSES.includes(order.status);
-    const offer = await this.db
-      .selectFrom('rider_offers')
-      .select('payout_paise')
-      .where('order_id', '=', orderId)
-      .where('rider_id', '=', riderId)
-      .where('status', '=', 'accepted')
-      .executeTakeFirst();
     return {
       id: order.id,
       shortCode: order.short_code,
       status: order.status,
       dispatchStatus: order.dispatch_status,
       restaurant: {
-        id: full.restaurant.id,
-        name: full.restaurant.name,
-        phone: active ? full.restaurant.phone : null,
-        addressLine: full.restaurant.address_line,
-        lat: full.restaurant.lat,
-        lng: full.restaurant.lng,
+        id: restaurant.id,
+        name: restaurant.name,
+        phone: active ? restaurant.phone : null,
+        addressLine: restaurant.address_line,
+        lat: restaurant.lat,
+        lng: restaurant.lng,
       },
       customer: { name: order.delivery_address.contactName },
       dropAddress: order.delivery_address,
-      items: full.items.map((i) => ({
+      items: items.map((i) => ({
         name: i.name,
         variantName: i.variant_name,
         quantity: i.quantity,
       })),
       paymentMethod: order.payment_method,
       collectPaise: order.payment_method === 'cod' ? order.total_paise : 0,
-      payoutPaise: (offer?.payout_paise ?? 0) + order.tip_paise,
+      payoutPaise: offerPayoutPaise + order.tip_paise,
       customerNote: order.customer_note,
-      proofPhotoRequired: (await this.deliveryConfig()).proofPhotoRequired,
+      proofPhotoRequired,
       readyAt: iso(order.ready_at),
       estimatedDeliveryAt: iso(order.estimated_delivery_at),
       createdAt: order.created_at.toISOString(),
       deliveredAt: iso(order.delivered_at),
     };
+  }
+
+  async orderView(
+    riderId: string,
+    orderId: string,
+    prefetchedOrder?: Order,
+  ): Promise<RiderOrderDto> {
+    if (prefetchedOrder && prefetchedOrder.rider_id !== riderId) throw AppError.notFound('Order');
+
+    const [order, restaurant, items, offer, delivery] = await Promise.all([
+      prefetchedOrder
+        ? Promise.resolve(prefetchedOrder)
+        : this.db.selectFrom('orders').selectAll().where('id', '=', orderId).executeTakeFirst(),
+      prefetchedOrder
+        ? this.db
+            .selectFrom('restaurants')
+            .select(['id', 'name', 'phone', 'address_line', 'lat', 'lng'])
+            .where('id', '=', prefetchedOrder.restaurant_id)
+            .executeTakeFirst()
+        : this.db
+            .selectFrom('orders as o')
+            .innerJoin('restaurants as r', 'r.id', 'o.restaurant_id')
+            .select(['r.id', 'r.name', 'r.phone', 'r.address_line', 'r.lat', 'r.lng'])
+            .where('o.id', '=', orderId)
+            .executeTakeFirst(),
+      this.db
+        .selectFrom('order_items')
+        .select(['name', 'variant_name', 'quantity'])
+        .where('order_id', '=', orderId)
+        .execute(),
+      this.db
+        .selectFrom('rider_offers')
+        .select('payout_paise')
+        .where('order_id', '=', orderId)
+        .where('rider_id', '=', riderId)
+        .where('status', '=', 'accepted')
+        .executeTakeFirst(),
+      this.deliveryConfig(),
+    ]);
+
+    if (!order || order.rider_id !== riderId || !restaurant) throw AppError.notFound('Order');
+    return this.toRiderOrderDto(
+      order,
+      restaurant,
+      items,
+      offer?.payout_paise ?? 0,
+      delivery.proofPhotoRequired,
+    );
   }
 }

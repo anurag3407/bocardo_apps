@@ -10,7 +10,7 @@ const lastSevenDays = () => ({ from: isoDay(new Date(Date.now() - 6 * 86_400_000
 export function EarningsScreen() {
   const t = useTheme();
   const [range] = useState(lastSevenDays);
-  const earnings = useRidersEarnings(range);
+  const earnings = useRidersEarnings(range, { query: { staleTime: 60_000, refetchOnWindowFocus: false } });
   const me = useRidersMe();
 
   if (earnings.isLoading) return <Loading />;

@@ -1,10 +1,16 @@
+import { useQueryClient } from '@tanstack/react-query';
 import * as Crypto from 'expo-crypto';
 import { useEffect, useState } from 'react';
 import { Alert, Modal, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { errorMessage, isApiError } from '@/core/api/api-error';
 import type { RiderOffer } from '@/core/api/generated/model';
-import { ridersAccept, ridersReject } from '@/core/api/generated/rider/rider';
+import {
+  getRidersActiveQueryKey,
+  getRidersCurrentOfferQueryKey,
+  ridersAccept,
+  ridersReject,
+} from '@/core/api/generated/rider/rider';
 import { formatDistance, formatPaise } from '@/lib/format';
 import { Badge, Button, Card, Icon, IconBadge, radius, Row, spacing, Text, useTheme } from '@/ui';
 import { useRinger } from './use-ringer';
@@ -13,6 +19,7 @@ import { track } from '@/core/telemetry';
 /** Full-screen, ringing delivery request with a hard countdown. */
 export function OfferModal({ offer, onResolved }: { offer: RiderOffer; onResolved: (accepted: boolean) => void }) {
   const t = useTheme();
+  const qc = useQueryClient();
   const [left, setLeft] = useState(() => secondsUntil(offer.expiresAt));
   const [total] = useState(() => Math.max(1, secondsUntil(offer.expiresAt)));
   const [busy, setBusy] = useState<'accept' | 'reject' | null>(null);
@@ -30,7 +37,9 @@ export function OfferModal({ offer, onResolved }: { offer: RiderOffer; onResolve
   const accept = async () => {
     setBusy('accept');
     try {
-      await ridersAccept(offer.offerId, { headers: { 'Idempotency-Key': `accept-${offer.offerId}-${Crypto.randomUUID().slice(0, 8)}` } });
+      const order = await ridersAccept(offer.offerId, { headers: { 'Idempotency-Key': `accept-${offer.offerId}-${Crypto.randomUUID().slice(0, 8)}` } });
+      qc.setQueryData(getRidersActiveQueryKey(), { order });
+      qc.setQueryData(getRidersCurrentOfferQueryKey(), { offer: null });
       track('rider_offer_accepted', { offer_id: offer.offerId, seconds_left: left });
       onResolved(true);
     } catch (e) {

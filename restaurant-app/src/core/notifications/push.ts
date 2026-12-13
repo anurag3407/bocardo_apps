@@ -102,6 +102,10 @@ export async function showCallNotification(data: Record<string, string>) {
   });
 }
 
+const REGISTRATION_TTL_MS = 30 * 60_000;
+let registeredToken: string | null = null;
+let registeredAt = 0;
+
 async function register(token: string) {
   await httpClient('/me/devices', {
     method: 'POST',
@@ -111,10 +115,14 @@ async function register(token: string) {
       platform: Platform.OS === 'ios' ? 'ios' : 'android',
     }),
   });
+  registeredToken = token;
+  registeredAt = Date.now();
 }
 
 /** Removes this device's FCM token from the API before clearing the session. */
 export async function unregisterPush(): Promise<void> {
+  registeredToken = null;
+  registeredAt = 0;
   try {
     const token = await getToken(getMessaging());
     if (!token) return;
@@ -173,7 +181,9 @@ export async function refreshPushRegistration(): Promise<void> {
   try {
     const messaging = getMessaging();
     const token = await getToken(messaging);
-    if (token) await register(token);
+    if (!token) return;
+    if (token === registeredToken && Date.now() - registeredAt < REGISTRATION_TTL_MS) return;
+    await register(token);
   } catch {
     // best effort
   }

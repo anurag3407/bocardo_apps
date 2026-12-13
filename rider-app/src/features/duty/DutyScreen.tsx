@@ -1,9 +1,9 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, StyleSheet, View } from 'react-native';
 import { errorMessage } from '@/core/api/api-error';
 import { getRidersActiveQueryKey, getRidersCurrentOfferQueryKey, getRidersMeQueryKey, ridersOffline, ridersOnline, useRidersActive, useRidersCurrentOffer, useRidersMe } from '@/core/api/generated/rider/rider';
-import { currentPosition, setTrackingMode, startTracking, stopTracking } from '@/core/location/background-tracking';
+import { currentPosition, ensureTrackingPermissions, setTrackingMode, startTracking, stopTracking, syncCurrentLocation } from '@/core/location/background-tracking';
 import { isBatteryRestricted, requestUnrestrictedBattery } from '@/core/power/battery-optimization';
 import { PowerSetupCard } from '@/features/power/PowerSetupCard';
 import { DeliveryMap } from '@/core/maps/delivery-map';
@@ -43,12 +43,16 @@ export function DutyScreen() {
   }, [online, hasTrip]);
 
   // A process kill / reboot clears the native location task but not the server's
-  // online flag. Restart tracking on launch so the rider actually stays online.
+  // online flag. Restart tracking on launch and emit an immediate heartbeat if stale.
   useEffect(() => {
     if (!online || me.data?.kycStatus !== 'approved') return;
-    void startTracking(hasTrip ? 'active' : 'idle').catch((err) =>
-      Alert.alert('Location sharing stopped', errorMessage(err)),
-    );
+    void startTracking(hasTrip ? 'active' : 'idle')
+      .then(() => syncCurrentLocation())
+      .catch((err) => Alert.alert('Location sharing stopped', errorMessage(err)));
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void syncCurrentLocation();
+    });
+    return () => sub.remove();
   }, [online, hasTrip, me.data?.kycStatus]);
 
   if (me.isLoading) return <Loading />;
@@ -80,18 +84,30 @@ export function DutyScreen() {
   const toggle = async (next: boolean) => {
     if (next && (await isBatteryRestricted())) {
       const proceed = await new Promise<boolean>((resolve) =>
-        Alert.alert('Battery saver may stop tracking', 'Allow Bocardo to run in the background so you do not miss orders.', [
-          { text: 'Allow', onPress: () => void requestUnrestrictedBattery().finally(() => resolve(false)) },
-          { text: 'Go online anyway', style: 'destructive', onPress: () => resolve(true) },
-        ]),
+        Alert.alert(
+          'Battery saver may stop tracking',
+          'Allow Bocardo to run in the background so you do not miss orders.',
+          [
+            { text: 'Allow', onPress: () => void requestUnrestrictedBattery().finally(() => resolve(true)) },
+            { text: 'Go online anyway', style: 'destructive', onPress: () => resolve(true) },
+          ],
+          { cancelable: true, onDismiss: () => resolve(false) },
+        ),
       );
       if (!proceed) return;
     }
     setToggling(true);
     try {
       if (next) {
-        await startTracking(hasTrip ? 'active' : 'idle');
-        await ridersOnline(await currentPosition());
+        await ensureTrackingPermissions();
+        const pos = await currentPosition();
+        await ridersOnline(pos);
+        try {
+          await startTracking(hasTrip ? 'active' : 'idle');
+        } catch (trackErr) {
+          await ridersOffline().catch(() => undefined);
+          throw trackErr;
+        }
       } else {
         await ridersOffline();
         await stopTracking();
@@ -177,9 +193,9 @@ export function DutyScreen() {
         <OfferModal
           key={pendingOffer.offerId}
           offer={pendingOffer}
-          onResolved={() => {
+          onResolved={(accepted) => {
             setDismissed(pendingOffer.offerId);
-            refreshAll();
+            if (!accepted) refreshAll();
           }}
         />
       ) : null}

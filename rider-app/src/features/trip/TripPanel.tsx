@@ -7,6 +7,9 @@ import { errorMessage } from '@/core/api/api-error';
 import type { RiderOrder } from '@/core/api/generated/model';
 import {
   getRidersActiveQueryKey,
+  getRidersEarningsQueryKey,
+  getRidersHistoryQueryKey,
+  getRidersMeQueryKey,
   ridersArrivedDrop,
   ridersArrivedRestaurant,
   ridersDeliver,
@@ -43,12 +46,19 @@ export function TripPanel({ order: o }: { order: RiderOrder }) {
   const toRestaurant = o.dispatchStatus === 'ASSIGNED' || o.dispatchStatus === 'AT_RESTAURANT';
   const target = toRestaurant ? o.restaurant : o.dropAddress;
 
-  const run = async (fn: () => Promise<unknown>, event?: string) => {
+  const run = async (fn: () => Promise<RiderOrder>, event?: string) => {
     setBusy(true);
     try {
-      await fn();
+      const updated = await fn();
       if (event) track(event, { order_id: o.id, payment_method: o.paymentMethod });
-      await qc.invalidateQueries({ queryKey: getRidersActiveQueryKey() });
+      if (updated.status === 'DELIVERED' || updated.status === 'UNDELIVERED') {
+        qc.setQueryData(getRidersActiveQueryKey(), { order: null });
+        void qc.invalidateQueries({ queryKey: getRidersMeQueryKey() });
+        void qc.invalidateQueries({ queryKey: getRidersHistoryQueryKey() });
+        void qc.invalidateQueries({ queryKey: getRidersEarningsQueryKey() });
+      } else {
+        qc.setQueryData(getRidersActiveQueryKey(), { order: updated });
+      }
     } catch (e) {
       Alert.alert('Not done', errorMessage(e));
     } finally {
@@ -263,7 +273,13 @@ export function TripPanel({ order: o }: { order: RiderOrder }) {
             size="lg"
             disabled={otp.length !== 4 || photoMissing || uploading}
             loading={busy}
-            onPress={() => run(() => ridersDeliver(o.id, { otp, proof }, idem()).then(() => setOtp('')), 'rider_delivered')}
+            onPress={() =>
+              run(async () => {
+                const updated = await ridersDeliver(o.id, { otp, proof }, idem());
+                setOtp('');
+                return updated;
+              }, 'rider_delivered')
+            }
           />
           <Button title="Customer unreachable" kind="ghost" icon="person-remove-outline" onPress={unreachable} />
         </Card>

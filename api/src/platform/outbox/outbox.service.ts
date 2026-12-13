@@ -13,6 +13,12 @@ export type OutboxTopic =
   | 'push.restaurant'
   | 'realtime.publish';
 
+export interface OutboxEnqueueItem {
+  topic: OutboxTopic;
+  payload: Record<string, unknown>;
+  delaySeconds?: number;
+}
+
 export interface OutboxRow {
   id: number;
   topic: OutboxTopic;
@@ -55,6 +61,34 @@ export class OutboxService {
       })
       .execute();
     if (delaySeconds <= 0) this.enqueueSeq++;
+  }
+
+  /** Inserts multiple outbox rows in one SQL round-trip inside the caller's transaction. */
+  async enqueueBatch(executor: Executor, items: OutboxEnqueueItem[]) {
+    if (!items.length) return;
+    if (items.length === 1) {
+      const [only] = items;
+      await this.enqueue(executor, only.topic, only.payload, only.delaySeconds ?? 0);
+      return;
+    }
+    let hasImmediate = false;
+    await executor
+      .insertInto('outbox')
+      .values(
+        items.map((item) => {
+          const delay = item.delaySeconds ?? 0;
+          if (delay <= 0) hasImmediate = true;
+          return {
+            topic: item.topic,
+            payload: json(item.payload),
+            available_at: (delay > 0
+              ? sql`now() + make_interval(secs => ${delay})`
+              : sql`now()`) as never,
+          };
+        }),
+      )
+      .execute();
+    if (hasImmediate) this.enqueueSeq++;
   }
 
   /** Claims a batch with SKIP LOCKED so any number of API instances can drain concurrently. */

@@ -10,7 +10,7 @@ import type {
   OrderUpdate,
 } from '../../infra/database/db.types';
 import { OutboxProcessor } from '../../platform/outbox/outbox.processor';
-import { OutboxService } from '../../platform/outbox/outbox.service';
+import { OutboxService, type OutboxEnqueueItem } from '../../platform/outbox/outbox.service';
 import {
   assertDispatchTransition,
   assertTransition,
@@ -73,9 +73,11 @@ export class OrderWorkflow {
       from?: OrderStatus[];
       patch?: OrderUpdate;
       metadata?: Record<string, unknown>;
+      /** Pass an already FOR UPDATE locked row to skip a duplicate row-lock query. */
+      lockedOrder?: Order;
     },
   ): Promise<Order> {
-    const order = await this.lock(tx, input.orderId);
+    const order = input.lockedOrder ?? (await this.lock(tx, input.orderId));
     if (input.from && !input.from.includes(order.status)) {
       throw AppError.conflict(
         'ORDER_STATE_CHANGED',
@@ -113,13 +115,18 @@ export class OrderWorkflow {
       order.status,
       input.to,
     );
-    await this.outbox.enqueue(tx, 'order.status_changed', {
-      orderId: order.id,
-      from: order.status,
-      to: input.to,
-      actorType: input.actor.type,
-    });
-    await this.scheduleFollowUps(tx, updated);
+    await this.outbox.enqueueBatch(tx, [
+      {
+        topic: 'order.status_changed',
+        payload: {
+          orderId: order.id,
+          from: order.status,
+          to: input.to,
+          actorType: input.actor.type,
+        },
+      },
+      ...this.buildFollowUps(updated),
+    ]);
     return updated;
   }
 
@@ -132,9 +139,11 @@ export class OrderWorkflow {
       from?: DispatchStatus[];
       patch?: OrderUpdate;
       metadata?: Record<string, unknown>;
+      /** Pass an already FOR UPDATE locked row to skip a duplicate row-lock query. */
+      lockedOrder?: Order;
     },
   ): Promise<Order> {
-    const order = await this.lock(tx, input.orderId);
+    const order = input.lockedOrder ?? (await this.lock(tx, input.orderId));
     // Dispatch only exists on an order that is (or was) in flight. A late
     // timer must not re-open a cancelled/rejected order and send offers.
     if (['PAYMENT_PENDING', 'PAYMENT_FAILED', 'REJECTED', 'CANCELLED', 'UNDELIVERED'].includes(order.status))
@@ -192,23 +201,33 @@ export class OrderWorkflow {
   }
 
   /** Timers that must start the moment a status is entered. */
-  private async scheduleFollowUps(tx: Tx, order: Order) {
+  private buildFollowUps(order: Order): OutboxEnqueueItem[] {
     if (order.status === 'PLACED') {
-      await this.outbox.enqueue(tx, 'job.schedule', {
-        name: 'order.accept-timeout',
-        payload: { orderId: order.id },
-        delaySeconds: ORDER_TIMEOUTS.restaurantAcceptSeconds,
-        dedupeId: `accept-timeout-${order.id}`,
-      });
+      return [
+        {
+          topic: 'job.schedule',
+          payload: {
+            name: 'order.accept-timeout',
+            payload: { orderId: order.id },
+            delaySeconds: ORDER_TIMEOUTS.restaurantAcceptSeconds,
+            dedupeId: `accept-timeout-${order.id}`,
+          },
+        },
+      ];
     }
     if (order.status === 'ACCEPTED') {
       const prepSeconds = (order.prep_minutes ?? 15) * 60;
-      await this.outbox.enqueue(
-        tx,
-        'dispatch.start',
-        { orderId: order.id },
-        Math.max(0, prepSeconds - ORDER_TIMEOUTS.dispatchLeadSeconds),
-      );
+      return [
+        {
+          topic: 'dispatch.start',
+          payload: { orderId: order.id },
+          delaySeconds: Math.max(0, prepSeconds - ORDER_TIMEOUTS.dispatchLeadSeconds),
+        },
+      ];
     }
+    if (order.status === 'READY' && order.dispatch_status === 'UNASSIGNED' && !order.rider_id) {
+      return [{ topic: 'dispatch.start', payload: { orderId: order.id } }];
+    }
+    return [];
   }
 }

@@ -35,11 +35,46 @@ async function send(url: string, init: RequestInit): Promise<Response> {
  * Adds auth, times out, refreshes an expired session once, and turns error
  * envelopes into ApiError so screens can switch on `error.code`.
  */
+let refreshInFlight: Promise<string | null> | null = null;
+
+async function refreshSessionOnce(failedToken: string | undefined): Promise<string | null> {
+  if (refreshInFlight) return refreshInFlight;
+  refreshInFlight = (async () => {
+    try {
+      const { data: current } = await supabase.auth.getSession();
+      if (current.session?.access_token && current.session.access_token !== failedToken) {
+        return current.session.access_token;
+      }
+      const { data, error } = await supabase.auth.refreshSession();
+      if (error || !data.session?.access_token) {
+        const msg = error?.message?.toLowerCase() ?? '';
+        if (
+          msg.includes('refresh token') ||
+          msg.includes('invalid') ||
+          error?.status === 400 ||
+          error?.status === 401
+        ) {
+          await supabase.auth.signOut({ scope: 'local' }).catch(() => undefined);
+        }
+        return null;
+      }
+      return data.session.access_token;
+    } catch {
+      return null;
+    } finally {
+      refreshInFlight = null;
+    }
+  })();
+  return refreshInFlight;
+}
+
 export async function httpClient<T>(url: string, init: RequestInit = {}): Promise<T> {
+  const { data: before } = await supabase.auth.getSession();
+  const usedToken = before.session?.access_token;
   let res = await send(url, init);
-  if (res.status === 401) {
-    const { data } = await supabase.auth.refreshSession();
-    if (data.session) res = await send(url, init);
+  if (res.status === 401 && usedToken) {
+    const freshToken = await refreshSessionOnce(usedToken);
+    if (freshToken) res = await send(url, init);
   }
   const text = await res.text();
   let body: any;

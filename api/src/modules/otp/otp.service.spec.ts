@@ -110,13 +110,12 @@ describe('OtpService.exchangeFirebasePhone', () => {
     );
   });
 
-  it('updates an existing Supabase user and returns a fresh session', async () => {
+  it('grants an existing aligned user a session without overwriting password or revoking other apps', async () => {
     (getAuth as jest.Mock).mockReturnValue({
       verifyIdToken: jest.fn().mockResolvedValue({ uid: 'u1', phone_number: '+919876543210', firebase: { sign_in_provider: 'phone' } }),
     });
     const fetchMock = jest
       .fn()
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ id: 'supa-existing' }) })
       .mockResolvedValueOnce({
         ok: true,
         json: async () => ({ access_token: 'acc-2', refresh_token: 'ref-2' }),
@@ -126,7 +125,35 @@ describe('OtpService.exchangeFirebasePhone', () => {
     const { svc } = makeService({ existingUserId: 'supa-existing' });
     const res = await svc.exchangeFirebasePhone({ idToken: 'ok-token-12345', ip: '1.2.3.4' });
     expect(res).toEqual({ accessToken: 'acc-2', refreshToken: 'ref-2' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0][0]).toBe(
+      'https://example.supabase.co/auth/v1/token?grant_type=password',
+    );
+  });
+
+  it('heals a legacy existing Supabase user once when password grant first fails', async () => {
+    (getAuth as jest.Mock).mockReturnValue({
+      verifyIdToken: jest.fn().mockResolvedValue({ uid: 'u1', phone_number: '+919876543210', firebase: { sign_in_provider: 'phone' } }),
+    });
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 400,
+        json: async () => ({ error_description: 'Invalid login credentials' }),
+      })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ id: 'supa-existing' }) })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ access_token: 'acc-legacy', refresh_token: 'ref-legacy' }),
+      });
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const { svc } = makeService({ existingUserId: 'supa-existing' });
+    const res = await svc.exchangeFirebasePhone({ idToken: 'ok-token-12345', ip: '1.2.3.4' });
+    expect(res).toEqual({ accessToken: 'acc-legacy', refreshToken: 'ref-legacy' });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls[1][0]).toBe(
       'https://example.supabase.co/auth/v1/admin/users/supa-existing',
     );
   });

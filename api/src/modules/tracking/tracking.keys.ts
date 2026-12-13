@@ -27,4 +27,4 @@ export interface StoredLocation extends LiveLocation {
 }
 
 /** A rider whose last ping is older than this is not offered new orders. */
-export const LOCATION_FRESH_MS = 2 * 60 * 1000;
+export const LOCATION_FRESH_MS = 5 * 60 * 1000;

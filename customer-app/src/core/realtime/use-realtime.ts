@@ -33,10 +33,20 @@ export function useRealtime(topic: string | null | undefined, onMessage: Handler
     if (!topic) return;
     let cancelled = false;
     let channel: ReturnType<typeof supabase.channel> | null = null;
+    let currentToken: string | null = null;
+
+    const { data: authSub } = supabase.auth.onAuthStateChange((_event, session) => {
+      const nextToken = session?.access_token ?? null;
+      if (nextToken && nextToken !== currentToken) {
+        currentToken = nextToken;
+        void supabase.realtime.setAuth(nextToken);
+      }
+    });
 
     (async () => {
       const { data } = await supabase.auth.getSession();
       if (cancelled || !data.session) return;
+      currentToken = data.session.access_token;
       await supabase.realtime.setAuth(data.session.access_token);
       channel = supabase
         .channel(topic, { config: { private: true } })
@@ -51,6 +61,7 @@ export function useRealtime(topic: string | null | undefined, onMessage: Handler
 
     return () => {
       cancelled = true;
+      authSub.subscription.unsubscribe();
       setConnected(false);
       if (channel) void supabase.removeChannel(channel);
     };
