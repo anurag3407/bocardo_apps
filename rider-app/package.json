@@ -1,6 +1,6 @@
 {
   "name": "bocardo-rider",
-  "version": "0.0.16",
+  "version": "0.0.17",
   "packageManager": "pnpm@10.33.0",
   "main": "expo-router/entry",
   "dependencies": {

@@ -38,7 +38,7 @@ export default ({ config }: ConfigContext): ExpoConfig =>
     ...config,
   name: 'Bocardo Partner',
   slug: 'bocardo-restaurant',
-  version: '0.0.16',
+  version: '0.0.17',
   // tablets at the counter are often landscape
   orientation: 'default',
   icon: './assets/images/icon.png',
@@ -103,7 +103,7 @@ export default ({ config }: ConfigContext): ExpoConfig =>
   android: {
     package: 'app.bocardo.restaurant',
     config: { googleMaps: { apiKey: process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY ?? '' } },
-    versionCode: 16,
+    versionCode: 17,
     ...(existsSync(androidFirebase) ? { googleServicesFile: androidFirebase } : {}),
     // keeps the Supabase session (SQLite) out of adb / cloud backups
     allowBackup: false,
