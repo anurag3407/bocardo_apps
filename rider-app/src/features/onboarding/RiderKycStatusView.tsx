@@ -1,4 +1,6 @@
-import { Alert, View } from 'react-native';
+import { AccountPrivacy } from '@/features/shell/AccountPrivacy';
+import { View } from 'react-native';
+import { router } from 'expo-router';
 import type { RiderProfile } from '@/core/api/generated/model';
 import { signOut } from '@/core/auth/auth-actions';
 import { Badge, Button, Card, Divider, formatDisplayDate, Icon, Logo, Row, Screen, spacing, Text, useTheme } from '@/ui';
@@ -24,7 +26,7 @@ export function RiderKycStatusView({ rider, onRefresh, onEdit }: RiderKycStatusV
   return (
     <Screen scroll tone="surface">
       <Row justify="space-between" style={{ alignItems: 'center' }}>
-        <Logo size={36} wordmark tag="Partner" />
+        <Logo size={36} wordmark tag="Rider" />
         <Button
           title="Sign out"
           kind="ghost"
@@ -43,7 +45,7 @@ export function RiderKycStatusView({ rider, onRefresh, onEdit }: RiderKycStatusV
           </Row>
           <View style={{ gap: spacing.xs }}>
             <Text variant="title" color={t.warningText}>KYC Verification in Progress</Text>
-            <Text variant="body" color={t.ink}>
+            <Text variant="body" color={t.text}>
               Our compliance team is verifying your government identity, driving licence, and bank details.
               Verification typically takes 2–4 hours during business hours.
             </Text>
@@ -104,7 +106,7 @@ export function RiderKycStatusView({ rider, onRefresh, onEdit }: RiderKycStatusV
             title="Contact Support"
             kind="secondary"
             icon="call-outline"
-            onPress={() => Alert.alert('Support Helpline', 'Please contact support at 1800-BOCARDO or email riders@bocardo.in')}
+            onPress={() => router.push('/support/new')}
           />
         </Card>
       )}
@@ -208,6 +210,7 @@ export function RiderKycStatusView({ rider, onRefresh, onEdit }: RiderKycStatusV
           Every verified Bocardo delivery partner is covered by on-duty accidental insurance and receives weekly direct bank deposits with 100% tip pass-through.
         </Text>
       </Card>
+      <AccountPrivacy />
     </Screen>
   );
 }

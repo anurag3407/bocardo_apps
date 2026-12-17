@@ -28,16 +28,21 @@ export function SignedInEffects() {
       if (data.type === 'account_status') void refreshClaims();
       void qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith('/partner/') });
     };
+    let closed = false;
     let off: (() => void) | undefined;
     // new-order pushes refresh the board immediately (realtime may lag on weak networks)
     enablePush(handle)
-      .then((unsubscribe) => (off = unsubscribe))
+      .then((unsubscribe) => {
+        if (closed) unsubscribe();
+        else off = unsubscribe;
+      })
       .catch(() => undefined); // push is best-effort; realtime + polling still work
     const offTap = onNotificationTap((data) => {
       handle(data);
       if (data.orderId) router.push(`/order/${data.orderId}`);
     });
     return () => {
+      closed = true;
       off?.();
       offTap();
     };

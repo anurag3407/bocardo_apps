@@ -447,7 +447,11 @@ export class ApprovalsQueryDto extends createZodDto(
 export class AnalyticsQueryDto extends createZodDto(
   z.object({
     cityId: z.uuid().optional(),
-    days: z.coerce.number().int().refine((d) => [7, 14, 30, 90].includes(d)).default(14),
+    days: z.coerce
+      .number()
+      .int()
+      .refine((d) => [7, 14, 30, 90].includes(d))
+      .default(14),
   }),
 ) {}
 export class AnalyticsDto extends createZodDto(
@@ -492,7 +496,17 @@ export class AnalyticsDto extends createZodDto(
       /** Online checkouts that never got paid (excluded from every other number). */
       paymentFailed: z.number().int(),
     }),
-    /** Where delivered GMV went: what the customer paid for, and who kept it. */
+    /** Report cutoff. Earnings are for reconciled deliveries only, before refunds. */
+    asOf: z.string(),
+    costs: z.object({
+      settledDeliveries: z.number().int().nonnegative(),
+      previousSettledDeliveries: z.number().int().nonnegative(),
+      deliveredRefundPaise: z.number().int().nonnegative(),
+      otherRefundPaise: z.number().int().nonnegative(),
+      pendingRefundPaise: z.number().int().nonnegative(),
+      failedRefundCount: z.number().int().nonnegative(),
+    }),
+    /** Billed breakdown and recorded shares. These are not profit or bank payouts. */
     revenue: z.object({
       itemTotalPaise: z.number().int(),
       deliveryFeePaise: z.number().int(),
@@ -618,7 +632,12 @@ const CouponFieldsBase = z.object({
 });
 
 const validateCoupon = (
-  c: { discountType?: 'percent' | 'flat'; discountValue?: number; validFrom?: string; validUntil?: string | null },
+  c: {
+    discountType?: 'percent' | 'flat';
+    discountValue?: number;
+    validFrom?: string;
+    validUntil?: string | null;
+  },
   ctx: z.RefinementCtx,
 ) => {
   if (c.discountType === 'percent' && c.discountValue !== undefined && c.discountValue > 100) {

@@ -308,7 +308,7 @@ export class RidersService {
       await this.pool.goOffline(riderId, rider.city_id).catch(() => undefined);
     }
 
-    await this.db
+    const enabled = await this.db
       .updateTable('riders')
       .set({
         is_online: true,
@@ -318,7 +318,10 @@ export class RidersService {
         last_seen_at: new Date(),
       })
       .where('id', '=', riderId)
-      .execute();
+      .where('kyc_status', '=', 'approved')
+      .returning('id')
+      .executeTakeFirst();
+    if (!enabled) throw AppError.forbidden('This rider profile is not active');
     await this.pool.goOnline(
       riderId,
       zone.city_id,

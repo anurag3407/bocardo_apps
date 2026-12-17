@@ -30,9 +30,18 @@ async function bootstrap() {
   const adapter = new FastifyAdapter({
     trustProxy: env.TRUST_PROXY_HOPS,
     bodyLimit: 1024 * 1024,
-    requestIdHeader: 'x-request-id',
+    requestIdHeader: false,
     genReqId: () => randomUUID(),
-    logger: env.NODE_ENV === 'production' ? { level: 'info' } : false,
+    logger: env.NODE_ENV === 'production'
+      ? {
+          level: 'info',
+          // Never serialize raw URLs (e.g. device tokens), IPs, headers or error payloads.
+          serializers: {
+            req: (req: { method: string }) => ({ method: req.method }),
+            err: () => ({ type: 'Error', message: 'Request failed', stack: '' }),
+          },
+        }
+      : false,
   });
   const app = await NestFactory.create<NestFastifyApplication>(AppModule, adapter, {
     rawBody: true,

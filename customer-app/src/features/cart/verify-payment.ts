@@ -38,11 +38,22 @@ export async function verifyPaymentWithRetry(
   let lastErr: unknown;
   for (let i = 0; i < attempts; i++) {
     try {
-      await paymentsVerify({ orderId, ...paid });
-      return 'verified';
+      const order = await paymentsVerify({ orderId, ...paid });
+      if ((PAID_STATUSES as readonly string[]).includes(order.status)) return 'verified';
+      if ((DEAD_STATUSES as readonly string[]).includes(order.status)) {
+        throw new Error('This order is closed. Any late payment will be refunded automatically.');
+      }
+      // Older API versions can return a pending order with HTTP 200.
+      if (i < attempts - 1) await sleep(600 * (i + 1));
+      lastErr = undefined;
     } catch (e) {
       lastErr = e;
-      if (isApiError(e, 'PAYMENT_SIGNATURE_INVALID') || isApiError(e, 'NOT_FOUND')) throw e;
+      if (
+        isApiError(e, 'PAYMENT_SIGNATURE_INVALID') ||
+        isApiError(e, 'PAYMENT_MISMATCH') ||
+        isApiError(e, 'ORDER_CLOSED') ||
+        isApiError(e, 'NOT_FOUND')
+      ) throw e;
       try {
         const order = await ordersDetail(orderId);
         if ((PAID_STATUSES as readonly string[]).includes(order.status)) return 'verified';
@@ -57,6 +68,9 @@ export async function verifyPaymentWithRetry(
       }
       if (i < attempts - 1) await sleep(600 * (i + 1));
     }
+  }
+  if (isApiError(lastErr, 'PAYMENT_CAPTURE_PENDING') || isApiError(lastErr, 'RATE_LIMITED')) {
+    return 'pending_webhook';
   }
   if (lastErr && isApiError(lastErr) && !lastErr.isNetwork && lastErr.status < 500) {
     throw lastErr;

@@ -7,6 +7,7 @@ import { elevation, spacing, useTheme } from './theme';
 export interface ScreenProps {
   children: ReactNode;
   scroll?: boolean;
+  busy?: boolean;
   padded?: boolean;
   edges?: Edge[];
   footer?: ReactNode;
@@ -22,16 +23,16 @@ export interface ScreenProps {
 }
 
 /** Standard screen frame: safe areas, background, optional large title, scroll + pull-to-refresh, sticky footer. */
-export function Screen({ children, scroll, padded = true, edges = ['top'], footer, refreshing, onRefresh, contentStyle, title, subtitle, headerRight, tone = 'default' }: ScreenProps) {
+export function Screen({ children, scroll, busy, padded = true, edges = ['top'], footer, refreshing, onRefresh, contentStyle, title, subtitle, headerRight, tone = 'default' }: ScreenProps) {
   const t = useTheme();
   const bg = tone === 'surface' ? t.surface : t.background;
-  const inner = [padded && styles.padded, contentStyle];
+  const inner = [styles.column, padded && styles.padded, contentStyle];
   const header = title ? <ScreenTitle title={title} subtitle={subtitle} right={headerRight} /> : null;
   return (
     <SafeAreaView edges={edges} style={[styles.root, { backgroundColor: bg }]}>
       {/* Android edge-to-edge no longer resizes the window for the keyboard, so the KAV must
           make room itself; keeping the footer inside it keeps CTAs above the keyboard too. */}
-      <KeyboardAvoidingView behavior="padding" style={styles.root}>
+      <KeyboardAvoidingView behavior="padding" pointerEvents={busy ? "none" : "auto"} accessibilityElementsHidden={busy} importantForAccessibility={busy ? "no-hide-descendants" : "auto"} style={styles.root}>
         {scroll ? (
           <ScrollView
             contentContainerStyle={[inner, { paddingBottom: spacing.xxxl }]}
@@ -48,7 +49,7 @@ export function Screen({ children, scroll, padded = true, edges = ['top'], foote
             {children}
           </View>
         )}
-        {footer ? <View style={[styles.footer, { backgroundColor: t.surfaceRaised }, elevation(3, t)]}>{footer}</View> : null}
+        {footer ? <View style={[styles.column, styles.footer, { backgroundColor: t.surfaceRaised }, elevation(3, t)]}>{footer}</View> : null}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -68,6 +69,7 @@ export function ScreenTitle({ title, subtitle, right }: { title: string; subtitl
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
+  column: { width: '100%', maxWidth: 760, alignSelf: 'center' },
   padded: { padding: spacing.lg, gap: spacing.lg },
   title: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingTop: spacing.sm },
   footer: { paddingHorizontal: spacing.lg, paddingTop: spacing.md, paddingBottom: spacing.md, gap: spacing.sm },

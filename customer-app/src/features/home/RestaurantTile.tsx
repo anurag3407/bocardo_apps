@@ -1,10 +1,9 @@
-import { Image } from 'expo-image';
 import { Pressable, StyleSheet, View } from 'react-native';
 import type { RestaurantCard, TrendingDish } from '@/core/api/generated/model';
 import { formatDistance, formatPaise } from '@/lib/format';
-import { Gradient, Icon, radius, RatingBadge, Row, spacing, Text, useTheme, VegMark } from '@/ui';
+import { FoodPhoto, Gradient, Icon, radius, RatingBadge, Row, spacing, Text, useTheme, VegMark } from '@/ui';
 
-const PALETTE = ['#6CDCF9', '#B4F55A', '#FFD452', '#FFB088', '#C4B5FD'];
+const PALETTE = ['#C9F8FF', '#E6FCC5', '#FFF1B5', '#FFE2CF'];
 const tint = (id: string) => PALETTE[[...id].reduce((a, c) => a + c.charCodeAt(0), 0) % PALETTE.length];
 
 /** Poster card for horizontal carousels: photo, dark scrim, name + rating + ETA on top. */
@@ -17,15 +16,11 @@ export function RestaurantTile({ restaurant: r, onPress, width = 168 }: { restau
       accessibilityLabel={`${r.name}, ${r.etaMinutes} minutes${r.ratingCount ? `, rated ${r.ratingAvg.toFixed(1)}` : ''}`}
       style={({ pressed }) => [{ width, opacity: r.isOpen ? 1 : 0.55, transform: [{ scale: pressed ? 0.97 : 1 }] }]}>
       <View style={[styles.poster, { height: width * 1.08, backgroundColor: tint(r.id) }]}>
-        {r.coverImageUrl ? (
-          <Image source={r.coverImageUrl} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} recyclingKey={r.id} />
-        ) : (
-          <Text style={styles.fallbackGlyph} accessible={false}>🍽️</Text>
-        )}
+        <FoodPhoto uri={r.coverImageUrl} name={r.cuisines[0]} style={[StyleSheet.absoluteFill, { backgroundColor: tint(r.id) }]} />
         <Gradient name="scrim" vertical style={styles.scrim} />
         <View style={styles.eta}>
           <Icon name="flash" size={11} color={t.ink} />
-          <Text variant="caption" color={t.ink} style={{ fontWeight: '800' }}>{r.etaMinutes} min</Text>
+          <Text variant="caption" color={t.ink} style={{ fontWeight: '800' }}>{r.isOpen ? r.etaMinutes + ' min' : 'Closed'}</Text>
         </View>
         <View style={styles.posterText}>
           <Text variant="subheading" color="#FFFFFF" numberOfLines={2} style={{ fontWeight: '800' }}>{r.name}</Text>
@@ -45,9 +40,9 @@ export function DishTile({ dish, onPress }: { dish: TrendingDish; onPress: () =>
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`${dish.name}, ${formatPaise(dish.pricePaise)}, from ${dish.restaurant.name}`} style={({ pressed }) => [styles.dish, { backgroundColor: t.surfaceRaised, borderColor: t.border, transform: [{ scale: pressed ? 0.97 : 1 }] }]}>
       <View style={[styles.dishImg, { backgroundColor: tint(dish.itemId) }]}>
-        {dish.imageUrl ? <Image source={dish.imageUrl} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} recyclingKey={dish.itemId} /> : <Text style={{ fontSize: 40 }} accessible={false}>🍲</Text>}
+        <FoodPhoto uri={dish.imageUrl} name={dish.name} style={[StyleSheet.absoluteFill, { backgroundColor: tint(dish.itemId) }]} />
         {dish.orderCount > 0 ? (
-          <View style={[styles.hot, { backgroundColor: t.accent }]}>
+          <View style={[styles.hot, { backgroundColor: t.ink }]}>
             <Icon name="flame" size={10} color="#FFFFFF" />
             <Text variant="caption" color="#FFFFFF" style={{ fontWeight: '800', fontSize: 10 }}>{dish.orderCount}+ ordered</Text>
           </View>
@@ -67,7 +62,6 @@ export function DishTile({ dish, onPress }: { dish: TrendingDish; onPress: () =>
 
 const styles = StyleSheet.create({
   poster: { borderRadius: radius.lg, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
-  fallbackGlyph: { fontSize: 46 },
   scrim: { position: 'absolute', left: 0, right: 0, bottom: 0, height: '60%' },
   eta: { position: 'absolute', top: spacing.sm, left: spacing.sm, flexDirection: 'row', alignItems: 'center', gap: 3, backgroundColor: '#FFFFFF', borderRadius: radius.pill, paddingHorizontal: 7, paddingVertical: 3 },
   posterText: { position: 'absolute', left: spacing.sm, right: spacing.sm, bottom: spacing.sm },

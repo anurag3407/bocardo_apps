@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useSyncExternalStore, type ReactNode } from 'react';
 import type { Insight } from '@/core/api/generated/model';
+import { useAccess } from '@/core/auth/use-access';
 import { useCityScope } from '@/features/common/city-picker';
 
 // ── Date range, shared by every analytics tab and the overview ─────────────
@@ -13,12 +14,14 @@ import { useCityScope } from '@/features/common/city-picker';
 export type Range = 7 | 14 | 30 | 90;
 export const RANGES: Range[] = [7, 14, 30, 90];
 const KEY = 'bocardo.console.range';
+let sessionRange: Range | undefined;
 const listeners = new Set<() => void>();
 const subscribe = (l: () => void) => {
   listeners.add(l);
   return () => listeners.delete(l);
 };
 const read = (): Range => {
+  if (sessionRange) return sessionRange;
   try {
     const v = Number(localStorage.getItem(KEY));
     return (RANGES as number[]).includes(v) ? (v as Range) : 14;
@@ -27,6 +30,7 @@ const read = (): Range => {
   }
 };
 const write = (r: Range) => {
+  sessionRange = r;
   try {
     localStorage.setItem(KEY, String(r));
   } catch {}
@@ -42,12 +46,13 @@ export function useAnalyticsScope() {
 
 export function RangePicker({ value, onChange }: { value: Range; onChange: (r: Range) => void }) {
   return (
-    <div className="inline-flex h-9 items-center gap-0.5 rounded-lg border border-border bg-surface p-0.5 shadow-card" role="radiogroup" aria-label="Date range">
+    <div className="inline-flex h-10 items-center gap-0.5 rounded-lg border border-border bg-surface p-0.5 shadow-card" role="group" aria-label="Date range">
       {RANGES.map((r) => (
         <button
           key={r}
-          role="radio"
-          aria-checked={value === r}
+          type="button"
+          aria-label={`Last ${r} days`}
+          aria-pressed={value === r}
           onClick={() => onChange(r)}
           className={clsx('h-full rounded-md px-2.5 text-xs font-semibold transition', value === r ? 'bg-ink text-white dark:bg-brand' : 'text-muted hover:bg-surface-2 hover:text-text')}>
           {r}d
@@ -60,7 +65,8 @@ export function RangePicker({ value, onChange }: { value: Range; onChange: (r: R
 // ── Sub-navigation ─────────────────────────────────────────────────────────
 
 const TABS = [
-  { href: '/analytics', label: 'Growth & revenue' },
+  { href: '/analytics', label: 'Sales & growth' },
+  { href: '/analytics/costs', label: 'Costs & refunds' },
   { href: '/analytics/operations', label: 'Operations' },
   { href: '/analytics/partners', label: 'Partners' },
   { href: '/analytics/customers', label: 'Customers' },
@@ -110,6 +116,7 @@ const TONE = {
 
 /** Plain-language callouts computed by the API. Status = icon + label, never color alone. */
 export function InsightList({ insights, loading, title = 'What the numbers say', columns = 3 }: { insights?: Insight[]; loading?: boolean; title?: string; columns?: 2 | 3 }) {
+  const { can } = useAccess();
   if (!loading && !insights?.length) return null;
   return (
     <section aria-label={title}>
@@ -135,8 +142,15 @@ export function InsightList({ insights, loading, title = 'What the numbers say',
                   </div>
                 </div>
               );
-              return i.href ? (
-                <Link key={idx} href={i.href} className="group block">
+              // Some report suggestions point to pages not included in every role.
+              const href = i.href;
+              const permitted = href && (TABS.some((tab) => tab.href === href) ||
+                (href === '/health' && can('errors.view')) ||
+                (href.startsWith('/orders?') && can('orders.view')) ||
+                (href === '/riders' && can('riders.view')) ||
+                (href === '/coupons' && can('coupons.view')));
+              return permitted ? (
+                <Link key={idx} href={href} className="group block">
                   {body}
                 </Link>
               ) : (

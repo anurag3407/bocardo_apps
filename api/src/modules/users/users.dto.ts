@@ -31,6 +31,29 @@ export class RegisterDeviceDto extends createZodDto(
   }),
 ) {}
 
+const mobileVersion = z.string().regex(/^\d{1,6}\.\d{1,6}\.\d{1,6}$/);
+const iosReleaseSchema = z.object({
+  latestVersion: mobileVersion,
+  minVersion: mobileVersion.optional(),
+  releaseNotes: z.string().trim().max(500).optional(),
+});
+
+/** iOS never inherits the Android APK minimum. Ignore invalid or impossible release ranges. */
+export function parseIosRelease(value: unknown) {
+  const result = iosReleaseSchema.safeParse(value);
+  if (!result.success) return null;
+  const { latestVersion, minVersion } = result.data;
+  if (minVersion) {
+    const latest = latestVersion.split('.').map(Number);
+    const minimum = minVersion.split('.').map(Number);
+    for (let i = 0; i < minimum.length; i++) {
+      if (minimum[i] > latest[i]) return null;
+      if (minimum[i] < latest[i]) break;
+    }
+  }
+  return result.data;
+}
+
 export class AppConfigDto extends createZodDto(
   z.object({
     minVersion: z.string(),
@@ -40,6 +63,7 @@ export class AppConfigDto extends createZodDto(
     supportPhone: z.string().nullable(),
     supportEmail: z.string().nullable(),
     campaignIcon: z.string().nullable().optional(),
+    iosRelease: iosReleaseSchema.nullable().optional(),
   }),
 ) {}
 

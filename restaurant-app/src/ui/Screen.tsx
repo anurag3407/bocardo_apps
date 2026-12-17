@@ -28,7 +28,7 @@ export function Screen({ children, scroll, padded = true, edges = ['top'], foote
   const inner = [padded && styles.padded, contentStyle];
   const header = title ? <ScreenTitle title={title} subtitle={subtitle} right={headerRight} /> : null;
   return (
-    <SafeAreaView edges={edges} style={[styles.root, { backgroundColor: bg }]}>
+    <SafeAreaView edges={[...new Set<Edge>(['left', 'right', ...edges])]} style={[styles.root, { backgroundColor: bg }]}>
       {/* Android edge-to-edge no longer resizes the window for the keyboard, so the KAV must
           make room itself; keeping the footer inside it keeps CTAs above the keyboard too. */}
       <KeyboardAvoidingView behavior="padding" style={styles.root}>

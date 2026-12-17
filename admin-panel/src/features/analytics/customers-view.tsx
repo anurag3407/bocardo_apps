@@ -2,21 +2,26 @@
 
 import clsx from 'clsx';
 import { CalendarClock, IndianRupee, Repeat, ShoppingBasket, UserCheck, Users } from 'lucide-react';
-import { Card, ErrorNote } from '@/components/ui';
+import { Card } from '@/components/ui';
 import { BarChart, ChartSkeleton, EmptyChart, intensity, KpiSkeleton, KpiTile, LineChart, StackedBars } from '@/components/ui/charts';
 import { useAdminInsightsAnalyticsCustomers } from '@/core/api/generated/admin/admin';
 import type { CustomerAnalyticsDto } from '@/core/api/generated/model';
+import { useAccess } from '@/core/auth/use-access';
 import { compactNumber, compactRupees, pct, shortDate, weekdayDate } from '@/lib/format';
+import { asOf, denied, ReportNotice } from './report-state';
 import { InsightList, SectionTitle, useAnalyticsScope } from './scope';
 
 export function CustomersView() {
   const { params } = useAnalyticsScope();
-  const q = useAdminInsightsAnalyticsCustomers(params, { query: { staleTime: 60_000, placeholderData: (prev) => prev } });
-  const c = q.data;
+  const q = useAdminInsightsAnalyticsCustomers(params, { query: { staleTime: 60_000, refetchInterval: 180_000 } });
+  const c = denied(q.error) ? undefined : q.data;
+  const notice = <ReportNotice offline={q.isPaused} error={q.error} cached={!!c} retry={() => void q.refetch()} />;
+  if (!c && !q.isLoading) return notice;
 
   return (
     <div className={clsx('flex flex-col gap-8 transition-opacity', q.isFetching && c && 'opacity-70')}>
-      <ErrorNote error={q.error} />
+      {notice}
+      {q.dataUpdatedAt > 0 && <p className="text-xs text-muted">Last checked {asOf(q.dataUpdatedAt)}</p>}
       {c ? <Kpis c={c} /> : (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
           {Array.from({ length: 6 }, (_, i) => <KpiSkeleton key={i} spark={false} />)}
@@ -71,13 +76,14 @@ export function CustomersView() {
 }
 
 function Kpis({ c }: { c: CustomerAnalyticsDto }) {
+  const { can } = useAccess();
   const l = c.lifetime;
   return (
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
-      <KpiTile label="Customers (all time)" icon={<Users />} value={compactNumber(l.customers)} hint="with a delivered order" href="/users" />
-      <KpiTile label="Repeat customers" icon={<Repeat />} value={pct(l.repeatRate, 0)} hint="2+ delivered orders" tone={l.customers >= 20 && l.repeatRate < 0.25 ? 'warning' : undefined} />
+      <KpiTile label="Customers (all time)" icon={<Users />} value={compactNumber(l.customers)} hint="with a delivered order" href={can('customers.view') ? '/users' : undefined} />
+      <KpiTile label="Repeat customers" icon={<Repeat />} value={pct(l.customers ? l.repeatRate : null, 0)} hint="2+ delivered orders" tone={l.customers >= 20 && l.repeatRate < 0.25 ? 'warning' : undefined} />
       <KpiTile label="Orders per customer" icon={<ShoppingBasket />} value={l.ordersPerCustomer ?? '—'} hint="lifetime average" />
-      <KpiTile label="Value per customer" icon={<IndianRupee />} value={compactRupees(l.gmvPerCustomerPaise)} hint="lifetime delivered GMV" />
+      <KpiTile label="Value per customer" icon={<IndianRupee />} value={l.customers ? compactRupees(l.gmvPerCustomerPaise) : '—'} hint="lifetime delivered sales" />
       <KpiTile label="Days to 2nd order" icon={<CalendarClock />} value={l.daysToSecondOrderP50 ?? '—'} hint="median" />
       <KpiTile
         label="Sign-up → first order"
@@ -96,7 +102,7 @@ function Cohorts({ c }: { c: CustomerAnalyticsDto }) {
   const any = c.cohorts.some((r) => r.customers > 0);
   return (
     <div>
-      <SectionTitle aside={<span className="text-xs text-muted">Share of each weekly cohort that ordered again, by weeks since first order</span>}>Retention by cohort</SectionTitle>
+      <SectionTitle aside={<span className="text-xs text-muted">How many people came back in each week after their first order</span>}>Who came back?</SectionTitle>
       <Card>
         {!any ? (
           <EmptyChart>No first orders in the last 8 weeks yet</EmptyChart>
@@ -156,8 +162,8 @@ function Coupons({ c }: { c: CustomerAnalyticsDto }) {
             <th className="pb-2 font-semibold">Code</th>
             <th className="pb-2 text-right font-semibold">Uses</th>
             <th className="pb-2 text-right font-semibold">Discount</th>
-            <th className="pb-2 text-right font-semibold">GMV</th>
-            <th className="pb-2 text-right font-semibold" title="Delivered GMV per rupee of discount">GMV / ₹1</th>
+            <th className="pb-2 text-right font-semibold">Sales</th>
+            <th className="pb-2 text-right font-semibold" title="Delivered Sales per rupee of discount">Sales / ₹1</th>
             <th className="pb-2 text-right font-semibold">First orders</th>
           </tr>
         </thead>

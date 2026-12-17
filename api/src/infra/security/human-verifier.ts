@@ -42,8 +42,8 @@ export class HumanVerifier {
       const res = await getAppCheck(this.firebase).verifyToken(token, { consume: true });
       if (res.alreadyConsumed) return { ok: false, reason: 'replayed app check token' };
       return { ok: true, via: 'app_check' };
-    } catch (err) {
-      this.logger.warn(`app check rejected: ${(err as Error).message}`);
+    } catch {
+      this.logger.warn('App Check rejected');
       // optional is for dev/staging, where a debug token may not be registered in the console
       if (this.env.OTP_HUMAN_CHECK === 'optional') return { ok: true, via: 'skipped' };
       return { ok: false, reason: 'invalid app check token' };

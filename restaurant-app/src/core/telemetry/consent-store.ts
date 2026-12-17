@@ -3,27 +3,22 @@ import Storage from 'expo-sqlite/kv-store';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
-/**
- * Product-analytics consent (DPDP Act 2023: free, specific, informed, withdrawable).
- *  - Essential (always on): the app itself, plus anonymous crash reports needed to keep it working.
- *  - Analytics (opt-in): PostHog usage events and the account id on crash reports.
- *
- * Bump POLICY_VERSION when the privacy notice changes materially: everyone is asked again.
- * Keep it in step with the API's CONSENT_POLICY_VERSION.
- */
+/** Keep this version aligned with the API. Old decisions default to no analytics. */
 export const POLICY_VERSION = '2026-12-04';
 
 interface ConsentState {
-  /** null until the person answers. */
   analytics: boolean | null;
   version: string | null;
   decidedAt: string | null;
-  /** Per-install id, so an answer given before sign-in is still in the consent log. */
   anonymousId: string;
-  /** The last answer not yet written to the API's consent log (offline / signed out). */
+  /** Account scope, never a token. A different account must answer for itself. */
+  owner: string | null;
+  decision: string | null;
+  source: 'prompt' | 'settings' | 'sign_in';
   pendingSync: boolean;
+  bindOwner: (userId: string | null) => void;
   decide: (analytics: boolean) => void;
-  markSynced: () => void;
+  markSynced: (decision: string) => void;
 }
 
 const syncStorage = {
@@ -34,33 +29,56 @@ const syncStorage = {
 
 export const useConsent = create<ConsentState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       analytics: null,
       version: null,
       decidedAt: null,
       anonymousId: Crypto.randomUUID(),
+      owner: null,
+      decision: null,
+      source: 'prompt',
       pendingSync: false,
-      decide: (analytics) =>
-        set({ analytics, version: POLICY_VERSION, decidedAt: new Date().toISOString(), pendingSync: true }),
-      markSynced: () => set({ pendingSync: false }),
+      bindOwner: (owner) => {
+        const s = get();
+        if (s.owner === owner) return;
+        if (s.owner) {
+          // Sign-out and direct account switches rotate the per-install pseudonym too.
+          set({ owner, analytics: null, version: null, decidedAt: null, decision: null,
+            pendingSync: false, anonymousId: Crypto.randomUUID(), source: 'prompt' });
+        } else if (s.analytics !== null && s.version === POLICY_VERSION) {
+          // A choice made on the login screen was logged anonymously; bind it once after login.
+          set({ owner, pendingSync: true, decision: Crypto.randomUUID(), source: 'sign_in' });
+        } else {
+          set({ owner });
+        }
+      },
+      decide: (analytics) => set({
+        analytics, version: POLICY_VERSION, decidedAt: new Date().toISOString(),
+        decision: Crypto.randomUUID(), source: needsConsentPrompt(get()) ? 'prompt' : 'settings',
+        pendingSync: true,
+      }),
+      markSynced: (decision) => {
+        if (get().decision === decision) set({ pendingSync: false });
+      },
     }),
     {
       name: 'bocardo-consent',
       storage: createJSONStorage(() => syncStorage),
-      partialize: ({ analytics, version, decidedAt, anonymousId, pendingSync }) => ({
-        analytics,
-        version,
-        decidedAt,
-        anonymousId,
-        pendingSync,
+      // Legacy choices were not bound to an account. Never attach them to a new profile.
+      version: 1,
+      migrate: () => ({
+        analytics: null, version: null, decidedAt: null, anonymousId: Crypto.randomUUID(),
+        owner: null, decision: null, source: 'prompt' as const, pendingSync: false,
+      }),
+      partialize: ({ analytics, version, decidedAt, anonymousId, owner, decision, source, pendingSync }) => ({
+        analytics, version, decidedAt, anonymousId, owner, decision, source, pendingSync,
       }),
     },
   ),
 );
 
-/** True when the person has not answered for the current policy version. */
 export const needsConsentPrompt = (s: Pick<ConsentState, 'analytics' | 'version'>) =>
-  s.analytics === null || s.version !== POLICY_VERSION;
+  typeof s.analytics !== 'boolean' || s.version !== POLICY_VERSION;
 
 export const analyticsAllowed = () => {
   const s = useConsent.getState();

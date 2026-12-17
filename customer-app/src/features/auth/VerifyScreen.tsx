@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { sendOtp, verifyOtp } from '@/core/auth/auth-actions';
 import { Button, Icon, IconButton, radius, Screen, spacing, Text, useTheme } from '@/ui';
@@ -11,6 +11,7 @@ const LENGTH = 6;
 export function VerifyScreen() {
   const t = useTheme();
   const { phone } = useLocalSearchParams<{ phone: string }>();
+  const pending = useRef(false);
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -23,7 +24,8 @@ export function VerifyScreen() {
   }, [wait]);
 
   const verify = async (value = code) => {
-    if (value.length !== LENGTH) return;
+    if (pending.current || value.length !== LENGTH || !phone) return;
+    pending.current = true;
     setLoading(true);
     setError(null);
     try {
@@ -32,16 +34,25 @@ export function VerifyScreen() {
     } catch (e) {
       setError((e as Error).message || 'Invalid code');
     } finally {
+      pending.current = false;
       setLoading(false);
     }
   };
 
   const resend = async () => {
+    if (pending.current || wait > 0 || !phone) return;
+    pending.current = true;
     setWait(RESEND_AFTER_S);
+    setCode('');
+    setError(null);
+    setLoading(true);
     try {
       await sendOtp(phone);
     } catch (e) {
       setError((e as Error).message);
+    } finally {
+      pending.current = false;
+      setLoading(false);
     }
   };
 
@@ -77,6 +88,7 @@ export function VerifyScreen() {
           })}
         </View>
         <TextInput
+          editable={!loading}
           value={code}
           onChangeText={(v) => {
             const digits = v.replace(/\D/g, '').slice(0, LENGTH);
@@ -120,8 +132,8 @@ export function VerifyScreen() {
 const styles = StyleSheet.create({
   boxesWrap: { position: 'relative', marginTop: spacing.sm },
   boxes: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.sm },
-  box: { flex: 1, aspectRatio: 0.85, maxWidth: 56, borderWidth: 1.5, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
+  box: { flex: 1, minHeight: 54, paddingVertical: spacing.sm, maxWidth: 60, borderWidth: 1.5, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
   hidden: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, opacity: 0.02, color: 'transparent' },
   error: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  resend: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: spacing.xs },
+  resend: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: spacing.xs },
 });

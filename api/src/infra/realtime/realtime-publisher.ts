@@ -35,7 +35,7 @@ export class RealtimePublisher {
       // carries refunds, settlement and rider release.
       signal: AbortSignal.timeout(4000),
     });
-    if (!res.ok) throw new Error(`realtime broadcast failed: ${res.status} ${await res.text()}`);
+    if (!res.ok) throw new Error(`realtime broadcast failed: ${res.status}`);
   }
 }
 

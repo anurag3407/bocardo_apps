@@ -11,11 +11,11 @@ import { usePreferences } from '@/core/preferences/preferences-store';
  *  - `sky` / `lime` / `sun` are the logo colors, used for hero areas and highlights with `ink` text
  */
 const palette = {
-  sky: '#6CDCF9',
-  lime: '#B4F55A',
-  sun: '#FFD452',
-  ink: '#0B1B26',
-  brand: '#0677A8',
+  sky: '#0BDCFC',
+  lime: '#9EFD21',
+  sun: '#FFCC02',
+  ink: '#0A2028',
+  brand: '#006C85',
   rating: '#177A34',
   success: '#0B7A3F',
   warning: '#A65F00',
@@ -42,14 +42,14 @@ export const gradients = {
   /** Night-time / premium. */
   dusk: ['#8B6CF6', '#3B2C8F'],
   /** Bottom fade over food photos so white text stays readable. */
-  scrim: ['rgba(11,27,38,0)', 'rgba(11,27,38,0.78)'],
+  scrim: ['rgba(11,27,38,0)', 'rgba(4,18,24,0.95)'],
 } as const;
 
 export const colors = {
   light: {
     ...palette,
-    brandText: '#0672A3',
-    brandSoft: '#E8F8FE',
+    brandText: '#00667B',
+    brandSoft: '#D9F9FF',
     accentSoft: '#FFEDE7',
     accentText: '#C2371A',
     peachSoft: '#FFF1E8',
@@ -64,12 +64,12 @@ export const colors = {
     successText: '#0B7A3F',
     warningText: '#A65F00',
     background: '#FFFFFF',
-    surface: '#F3F6F8',
+    surface: '#F3F7F8',
     surfaceRaised: '#FFFFFF',
     border: '#E4E9ED',
     text: '#0B1B26',
-    textMuted: '#5B6B77',
-    textSubtle: '#63727E',
+    textMuted: '#485C67',
+    textSubtle: '#566B76',
     textInverse: '#FFFFFF',
     overlay: 'rgba(11,27,38,0.5)',
     shadow: '#0B1B26',
@@ -97,7 +97,7 @@ export const colors = {
     border: '#24313B',
     text: '#EEF3F6',
     textMuted: '#9CABB6',
-    textSubtle: '#7C8B96',
+    textSubtle: '#9AADB8',
     textInverse: '#FFFFFF',
     overlay: 'rgba(0,0,0,0.6)',
     shadow: '#000000',
@@ -108,7 +108,7 @@ export type ThemeColors = { [K in keyof typeof colors.light]: string };
 
 export const spacing = { xxs: 2, xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32, xxxl: 48 } as const;
 /** Material 3 shape scale: small 8, medium 12, large 16–20, extra-large 28 (sheets, hero). */
-export const radius = { sm: 8, md: 12, lg: 18, xl: 28, pill: 999 } as const;
+export const radius = { sm: 10, md: 15, lg: 21, xl: 28, pill: 999 } as const;
 export const font = {
   size: { xs: 12, sm: 13, md: 15, lg: 17, xl: 20, xxl: 24, display: 32 },
   weight: { regular: '400', medium: '500', semibold: '600', bold: '700', heavy: '800' },

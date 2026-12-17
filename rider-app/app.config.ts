@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import type { ConfigContext, ExpoConfig } from 'expo/config';
-import { withAppBuildGradle } from 'expo/config-plugins';
+import { withAppBuildGradle, withInfoPlist } from 'expo/config-plugins';
 
 /**
  * Native config. Firebase files are per-environment and git-ignored:
@@ -9,10 +9,34 @@ import { withAppBuildGradle } from 'expo/config-plugins';
 const androidFirebase = process.env.GOOGLE_SERVICES_JSON ?? './firebase/google-services.json';
 const iosFirebase = process.env.GOOGLE_SERVICE_INFO_PLIST ?? './firebase/GoogleService-Info.plist';
 
+const profile = process.env.EAS_BUILD_PROFILE;
+const isRelease = profile ? !['development', 'simulator'].includes(profile) : process.env.NODE_ENV === 'production';
+const analytics = Boolean(process.env.EXPO_PUBLIC_POSTHOG_KEY?.trim());
+const diagnostics = Boolean(process.env.EXPO_PUBLIC_SENTRY_DSN?.trim());
+
+// Mirror the actual binary's enabled collectors. Re-audit the archive and partner SDKs before submission.
+function collected(type: string, purpose: 'app' | 'analytics' | 'both' = 'app') {
+  return {
+    NSPrivacyCollectedDataType: 'NSPrivacyCollectedDataType' + type,
+    NSPrivacyCollectedDataTypeLinked: true,
+    NSPrivacyCollectedDataTypeTracking: false,
+    NSPrivacyCollectedDataTypePurposes: [
+      ...(purpose !== 'analytics' ? ['NSPrivacyCollectedDataTypePurposeAppFunctionality'] : []),
+      ...(purpose !== 'app' ? ['NSPrivacyCollectedDataTypePurposeAnalytics'] : []),
+    ],
+  };
+}
+
+const microphone = 'Bocardo Rider uses the microphone for in-app calls with customers and restaurants.';
+const foregroundLocation = 'Bocardo Rider uses your location to find nearby deliveries and route you to pickup and drop-off.';
+const backgroundLocation = 'While you are on duty, Bocardo Rider uses your location even in the background to match nearby deliveries and show customers the progress of their order.';
+const camera = 'Use the camera to document a package drop-off or an attempted delivery at the doorstep.';
+const photos = 'Choose photos of your identity, vehicle and bank documents to verify your rider account.';
+
 assertReleaseEnv();
 
 export default ({ config }: ConfigContext): ExpoConfig =>
-  wrapReleaseSigning({
+  withIosPolicy(wrapReleaseSigning({
     ...config,
   name: 'Bocardo Rider',
   slug: 'bocardo-rider',
@@ -23,19 +47,21 @@ export default ({ config }: ConfigContext): ExpoConfig =>
   userInterfaceStyle: 'automatic',
   platforms: ['ios', 'android'],
   ios: {
+    deploymentTarget: '16.4',
     bundleIdentifier: 'app.bocardo.rider',
     // a missing file breaks config evaluation for every platform, so only reference it when present
     ...(existsSync(iosFirebase) ? { googleServicesFile: iosFirebase } : {}),
     // App Attest for Firebase App Check (OTP abuse protection)
-    entitlements: { 'com.apple.developer.devicecheck.appattest-environment': 'production' },
+    entitlements: { 'com.apple.developer.devicecheck.appattest-environment': isRelease ? 'production' : 'development' },
     infoPlist: {
-      UIBackgroundModes: ['remote-notification', 'location', 'fetch', 'audio'],
+      // Firebase Phone Auth uses silent APNs + background fetch, with reCAPTCHA as fallback.
+      UIBackgroundModes: ['remote-notification', 'fetch', 'audio', 'location'],
       ITSAppUsesNonExemptEncryption: false,
-      NSLocationWhenInUseUsageDescription: 'Bocardo Rider uses your location to find delivery orders near you.',
-      NSLocationAlwaysAndWhenInUseUsageDescription: 'Bocardo Rider collects your live location in the background during active shifts and deliveries so customers and restaurants can track their order.',
-      NSLocationAlwaysUsageDescription: 'Bocardo Rider needs background location access to route you to customers and restaurants and track active deliveries while the app is minimized.',
-      NSCameraUsageDescription: 'Bocardo Rider uses the camera to capture proof of delivery photos and scan onboarding verification documents.',
-      NSPhotoLibraryUsageDescription: 'Bocardo Rider needs photo library access to upload KYC verification documents.',
+      NSLocationWhenInUseUsageDescription: foregroundLocation,
+      NSMicrophoneUsageDescription: microphone,
+      NSPhotoLibraryUsageDescription: photos,
+      NSLocationAlwaysAndWhenInUseUsageDescription: backgroundLocation,
+      NSCameraUsageDescription: camera,
     },
     privacyManifests: {
       NSPrivacyTracking: false,
@@ -59,48 +85,19 @@ export default ({ config }: ConfigContext): ExpoConfig =>
         },
       ],
       NSPrivacyCollectedDataTypes: [
-        {
-          NSPrivacyCollectedDataType: 'NSPrivacyCollectedDataTypePreciseLocation',
-          NSPrivacyCollectedDataTypeLinked: true,
-          NSPrivacyCollectedDataTypeTracking: false,
-          NSPrivacyCollectedDataTypePurposes: ['NSPrivacyCollectedDataTypePurposeAppFunctionality'],
-        },
-        {
-          NSPrivacyCollectedDataType: 'NSPrivacyCollectedDataTypeCoarseLocation',
-          NSPrivacyCollectedDataTypeLinked: true,
-          NSPrivacyCollectedDataTypeTracking: false,
-          NSPrivacyCollectedDataTypePurposes: ['NSPrivacyCollectedDataTypePurposeAppFunctionality'],
-        },
-        {
-          NSPrivacyCollectedDataType: 'NSPrivacyCollectedDataTypePhoneNumber',
-          NSPrivacyCollectedDataTypeLinked: true,
-          NSPrivacyCollectedDataTypeTracking: false,
-          NSPrivacyCollectedDataTypePurposes: ['NSPrivacyCollectedDataTypePurposeAppFunctionality'],
-        },
-        {
-          NSPrivacyCollectedDataType: 'NSPrivacyCollectedDataTypeName',
-          NSPrivacyCollectedDataTypeLinked: true,
-          NSPrivacyCollectedDataTypeTracking: false,
-          NSPrivacyCollectedDataTypePurposes: ['NSPrivacyCollectedDataTypePurposeAppFunctionality'],
-        },
-        {
-          NSPrivacyCollectedDataType: 'NSPrivacyCollectedDataTypePhotosorVideos',
-          NSPrivacyCollectedDataTypeLinked: true,
-          NSPrivacyCollectedDataTypeTracking: false,
-          NSPrivacyCollectedDataTypePurposes: ['NSPrivacyCollectedDataTypePurposeAppFunctionality'],
-        },
-        {
-          NSPrivacyCollectedDataType: 'NSPrivacyCollectedDataTypeDeviceID',
-          NSPrivacyCollectedDataTypeLinked: true,
-          NSPrivacyCollectedDataTypeTracking: false,
-          NSPrivacyCollectedDataTypePurposes: ['NSPrivacyCollectedDataTypePurposeAppFunctionality'],
-        },
-        {
-          NSPrivacyCollectedDataType: 'NSPrivacyCollectedDataTypeUserID',
-          NSPrivacyCollectedDataTypeLinked: true,
-          NSPrivacyCollectedDataTypeTracking: false,
-          NSPrivacyCollectedDataTypePurposes: ['NSPrivacyCollectedDataTypePurposeAppFunctionality'],
-        },
+        collected('PreciseLocation'),
+        collected('CoarseLocation'),
+        collected('PhoneNumber'),
+        collected('Name'),
+        collected('PhysicalAddress'),
+        collected('PaymentInfo'),
+        collected('CustomerSupport'),
+        collected('PhotosorVideos'),
+        collected('OtherDataTypes'),
+        collected('DeviceID', analytics ? 'both' : 'app'),
+        collected('UserID', analytics ? 'both' : 'app'),
+        ...(analytics ? [collected('ProductInteraction', 'analytics')] : []),
+        ...(diagnostics ? [collected('CrashData'), collected('PerformanceData'), collected('OtherDiagnosticData')] : []),
       ],
     },
   },
@@ -146,25 +143,29 @@ export default ({ config }: ConfigContext): ExpoConfig =>
     [
       'expo-location',
       {
-        locationAlwaysAndWhenInUsePermission: 'Bocardo Rider shares your location during deliveries so customers can track their order.',
-        locationWhenInUsePermission: 'Bocardo Rider uses your location to find deliveries near you.',
+        locationWhenInUsePermission: foregroundLocation,
+        locationAlwaysAndWhenInUsePermission: backgroundLocation,
+        locationAlwaysPermission: false,
+        isIosBackgroundLocationEnabled: true,
+        motionUsagePermission: false,
+        locationFullAccuracyPermission: false,
         isAndroidBackgroundLocationEnabled: true,
         isAndroidForegroundServiceEnabled: true,
       },
     ],
     // in-app calls need the microphone; don't let any plugin strip it
-    ['expo-audio', { microphonePermission: 'Bocardo Rider uses the microphone for in-app calls with customers and restaurants. Your number is never shared.', recordAudioAndroid: true }],
+    ['expo-audio', { microphonePermission: microphone, recordAudioAndroid: true }],
     [
       'expo-image-picker',
       {
-        cameraPermission: 'Bocardo Rider uses the camera to photograph delivered packages as proof of delivery and capture KYC documents.',
-        photosPermission: 'Bocardo Rider needs access to your photos to upload KYC documents for verification.',
-        microphonePermission: 'Bocardo Rider uses the microphone for in-app calls with customers and restaurants. Your number is never shared.',
+        cameraPermission: camera,
+        photosPermission: photos,
+        microphonePermission: microphone,
       },
     ],
     // without a monochrome small icon Android renders the launcher icon as a white square
-    ['expo-notifications', { color: '#0596D1', icon: './assets/images/android-icon-monochrome.png', sounds: ['./assets/sounds/order_ring.wav'] }],
-    ['@config-plugins/react-native-webrtc', { microphonePermission: 'Bocardo Rider uses the microphone for in-app calls with customers and restaurants. Your number is never shared.' }],
+    ['expo-notifications', { mode: isRelease ? 'production' : 'development', enableBackgroundRemoteNotifications: true, color: '#0596D1', icon: './assets/images/android-icon-monochrome.png', sounds: ['./assets/sounds/order_ring.wav'] }],
+    ['@config-plugins/react-native-webrtc', { microphonePermission: microphone }],
     '@react-native-firebase/app',
     '@react-native-firebase/auth',
     '@react-native-firebase/messaging',
@@ -198,7 +199,25 @@ export default ({ config }: ConfigContext): ExpoConfig =>
   ],
   experiments: { typedRoutes: false, reactCompiler: true },
   extra: { eas: { projectId: '1dae70fe-ded8-48a4-9f33-b642b4a19d2d' } },
-});
+}));
+
+// This mod runs last, after the Expo and WebRTC plug-ins have populated the plist.
+function withIosPolicy(cfg: ExpoConfig): ExpoConfig {
+  return withInfoPlist(cfg, (mod) => {
+    const plist = mod.modResults;
+    if (isRelease) {
+      // Without this callback Firebase phone login fails whenever silent APNs is unavailable.
+      const schemes = plist.CFBundleURLTypes?.flatMap((entry) => entry.CFBundleURLSchemes) ?? [];
+      if (!schemes.some((scheme) => /^app-\d+-\d+-ios-[a-z0-9]+$/i.test(scheme))) {
+        throw new Error('Missing Firebase phone-auth callback. Check the iOS GoogleService-Info.plist and Auth plug-in.');
+      }
+      plist.NSAppTransportSecurity = { NSAllowsArbitraryLoads: false };
+      delete plist.NSLocalNetworkUsageDescription;
+      delete plist.NSBonjourServices;
+    }
+    return mod;
+  });
+}
 
 function wrapReleaseSigning(cfg: ExpoConfig): ExpoConfig {
   return withAppBuildGradle(cfg, (mod) => {
@@ -236,19 +255,48 @@ function sideloadApkOptions() {
   return apk ? { buildArchs: ['arm64-v8a', 'armeabi-v7a'], useLegacyPackaging: true } : {};
 }
 
-/**
- * EXPO_PUBLIC_* values are inlined into the JS bundle at build time and .env is git-ignored
- * (never uploaded to EAS), so a release build without them silently ships pointing at localhost.
- * Fail the build instead of the app.
- */
+/** Never print configured endpoints or keys in validation errors. */
 function assertReleaseEnv() {
-  const profile = process.env.EAS_BUILD_PROFILE;
-  if (!profile || profile === 'development') return;
-  const missing = ['EXPO_PUBLIC_API_URL', 'EXPO_PUBLIC_SUPABASE_URL', 'EXPO_PUBLIC_SUPABASE_ANON_KEY', 'EXPO_PUBLIC_GOOGLE_MAPS_API_KEY'].filter(
-    (name) => !process.env[name],
-  );
-  if (missing.length) throw new Error(`[${profile}] missing build env: ${missing.join(', ')} (set them in eas.json or EAS env)`);
-  for (const name of ['EXPO_PUBLIC_API_URL', 'EXPO_PUBLIC_SUPABASE_URL']) {
-    if (!process.env[name]!.startsWith('https://')) throw new Error(`[${profile}] ${name} must be https:// in release builds`);
+  const target = process.env.EAS_BUILD_PLATFORM;
+  const sideload = process.env.ANDROID_APK_RELEASE === '1';
+  if (!sideload && (!isRelease || (!profile && !target))) return;
+  const buildName = profile || 'release';
+  const endpoints = {
+    EXPO_PUBLIC_API_URL: process.env.EXPO_PUBLIC_API_URL,
+    EXPO_PUBLIC_SUPABASE_URL: process.env.EXPO_PUBLIC_SUPABASE_URL,
+    EXPO_PUBLIC_WEB_URL: process.env.EXPO_PUBLIC_WEB_URL,
+    EXPO_PUBLIC_POSTHOG_HOST: process.env.EXPO_PUBLIC_POSTHOG_HOST,
+    EXPO_PUBLIC_APK_BASE_URL: process.env.EXPO_PUBLIC_APK_BASE_URL,
+  };
+  const required = {
+    EXPO_PUBLIC_API_URL: endpoints.EXPO_PUBLIC_API_URL,
+    EXPO_PUBLIC_SUPABASE_URL: endpoints.EXPO_PUBLIC_SUPABASE_URL,
+    EXPO_PUBLIC_SUPABASE_ANON_KEY: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY,
+    ...(target === 'android' || sideload ? { EXPO_PUBLIC_GOOGLE_MAPS_API_KEY: process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY } : {}),
+  };
+  const missing = Object.entries(required).filter(([, value]) => !value?.trim()).map(([name]) => name);
+  if (missing.length) throw new Error('[' + buildName + '] Missing build settings: ' + missing.join(', '));
+  if (process.env.EXPO_PUBLIC_APP_CHECK_DEBUG_TOKEN?.trim()) {
+    throw new Error('Remove EXPO_PUBLIC_APP_CHECK_DEBUG_TOKEN before making a release.');
+  }
+  for (const [name, value] of Object.entries(endpoints)) {
+    if (!value) continue;
+    // URL() accepts whitespace, credentials and backslashes; no production endpoint needs them.
+    const url = URL.canParse(value) ? new URL(value) : null;
+    if (
+      !url || !/^https:\/\/[a-z0-9.-]+(?::\d+)?(?:\/[^?#]*)?$/i.test(value) ||
+      /[\s\\@?#]/.test(value) || url.username || url.password ||
+      !/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(url.hostname) ||
+      /\.(?:localhost|local)$/.test(url.hostname)
+    ) throw new Error('[' + buildName + '] ' + name + ' must use a public HTTPS endpoint without credentials, query, or fragment.');
+  }
+  if (target === 'ios') {
+    if (!existsSync(iosFirebase)) {
+      throw new Error('[' + buildName + '] Set GOOGLE_SERVICE_INFO_PLIST to the Firebase iOS file matching this app.');
+    }
+    const storeId = process.env.EXPO_PUBLIC_IOS_APP_STORE_ID;
+    if (storeId && !/^[1-9]\d{8,10}$/.test(storeId)) {
+      throw new Error('EXPO_PUBLIC_IOS_APP_STORE_ID must be this app’s numeric Apple ID, or unset until available.');
+    }
   }
 }

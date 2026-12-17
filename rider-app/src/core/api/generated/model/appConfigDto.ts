@@ -5,6 +5,7 @@
  * Customer, restaurant-partner, rider and admin endpoints. Money is in paise.
  * OpenAPI spec version: 1.0.0
  */
+import type { AppConfigDtoIosRelease } from './appConfigDtoIosRelease';
 
 export interface AppConfigDto {
   minVersion: string;
@@ -20,4 +21,6 @@ export interface AppConfigDto {
   supportEmail: string | null;
   /** @nullable */
   campaignIcon?: string | null;
+  /** @nullable */
+  iosRelease?: AppConfigDtoIosRelease;
 }

@@ -1,6 +1,7 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import type { ReactNode } from 'react';
-import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Art } from './Art';
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Icon, type IconName } from './Icon';
 import { Text } from './Text';
 import { gradients, radius, spacing, useTheme } from './theme';
@@ -30,45 +31,24 @@ export function Gradient({
   );
 }
 
-/**
- * Promo card for carousels: gradient fill, bold headline, a short line and a big emoji as the
- * illustration (no image download, so it renders instantly and costs no bandwidth).
- */
-export function OfferCard({
-  title,
-  subtitle,
-  emoji,
-  gradient = 'offer',
-  cta,
-  onPress,
-  width = 300,
-}: {
+/** Real, selectable coupon codes. Don't dress an informational code up as a dead button. */
+export function OfferCard({ title, subtitle, code, width, tone }: {
   title: string;
-  subtitle?: string;
-  emoji?: string;
-  gradient?: GradientName;
-  cta?: string;
-  onPress?: () => void;
-  width?: number;
+  subtitle: string;
+  code: string;
+  width: number;
+  tone: 'lime' | 'sun';
 }) {
-  const dark = gradient !== 'fresh';
-  const fg = dark ? '#FFFFFF' : '#0B1B26';
+  const t = useTheme();
   return (
-    <Pressable onPress={onPress} disabled={!onPress} accessibilityRole={onPress ? 'button' : undefined} accessibilityLabel={`${title}. ${subtitle ?? ''}`} style={({ pressed }) => [{ width, transform: [{ scale: pressed ? 0.98 : 1 }] }]}>
-      <Gradient name={gradient} style={styles.offer}>
-        <View style={{ flex: 1, gap: 4 }}>
-          <Text variant="title" color={fg} style={{ fontSize: 22, lineHeight: 26 }} numberOfLines={2}>{title}</Text>
-          {subtitle ? <Text variant="label" color={fg} style={{ opacity: 0.9 }} numberOfLines={2}>{subtitle}</Text> : null}
-          {cta ? (
-            <View style={[styles.offerCta, { backgroundColor: dark ? 'rgba(255,255,255,0.22)' : 'rgba(11,27,38,0.12)' }]}>
-              <Text variant="label" color={fg} style={{ fontWeight: '800' }}>{cta}</Text>
-              <Icon name="arrow-forward" size={14} color={fg} />
-            </View>
-          ) : null}
-        </View>
-        {emoji ? <Text style={styles.offerEmoji} accessible={false}>{emoji}</Text> : null}
-      </Gradient>
-    </Pressable>
+    <View style={[styles.offer, { width, backgroundColor: t[tone] }]}>
+      <View style={{ flex: 1, gap: spacing.xs }}>
+        <Text variant="title" color={t.ink}>{title}</Text>
+        <Text variant="label" color={t.ink}>{subtitle}</Text>
+        <Text variant="label" selectable color={t.ink} style={{ fontWeight: '800' }}>Code: {code}</Text>
+      </View>
+      <Art name="ticket" size={62} />
+    </View>
   );
 }
 
@@ -100,9 +80,6 @@ export function Ribbon({ label, icon = 'pricetag' }: { label: string; icon?: Ico
 }
 
 const styles = StyleSheet.create({
-  offer: { borderRadius: radius.lg + 2, padding: spacing.lg, minHeight: 132, flexDirection: 'row', alignItems: 'center', gap: spacing.md, overflow: 'hidden' },
-  offerCta: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', marginTop: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: 6, borderRadius: radius.pill },
-  offerEmoji: { fontSize: 64, lineHeight: 76 },
+  offer: { borderRadius: radius.lg + 2, padding: spacing.lg, minHeight: 108, flexDirection: 'row', alignItems: 'center', gap: spacing.md, overflow: 'hidden' },
   ribbon: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: spacing.sm, paddingVertical: 4, borderRadius: radius.sm, alignSelf: 'flex-start' },
 });
-

@@ -1,29 +1,24 @@
 import { router } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
-import type { PartnerOrder } from '@/core/api/generated/model';
+import type { PartnerOrder, PartnerRestaurant } from '@/core/api/generated/model';
 import { formatPaise, formatTime } from '@/lib/format';
 import { Badge, Button, Card, Icon, radius, Row, spacing, Text, useTheme, VegMark } from '@/ui';
 import { isOrderAlarming, usePartnerAlarmStore } from './order-alarm-store';
-import { useOrderActions } from './use-order-actions';
+import { KitchenActions } from './KitchenActions';
 
-export function OrderCard({ order: o, restaurantId }: { order: PartnerOrder; restaurantId: string }) {
+export function OrderCard({ order: o, restaurant, disabled }: { order: PartnerOrder; restaurant: PartnerRestaurant; disabled?: boolean }) {
   const t = useTheme();
-  const actions = useOrderActions(restaurantId);
   const dismissedIds = usePartnerAlarmStore((s) => s.dismissedIds);
   const dismiss = usePartnerAlarmStore((s) => s.dismiss);
   const alarming = isOrderAlarming(o, dismissedIds);
 
-  const act = (action: Parameters<typeof actions.mutate>[0]['action']) => {
-    dismiss(o.id);
-    actions.mutate({ orderId: o.id, action });
-  };
 
   return (
     <Card style={[{ gap: spacing.md }, alarming && { borderWidth: 2, borderColor: t.brand }]}>
-      <Pressable onPress={() => router.push(`/order/${o.id}`)} accessibilityRole="button">
+      <Pressable onPress={() => router.push(`/order/${o.id}`)} accessibilityRole="button" accessibilityLabel={`View order #${o.shortCode}`}>
         <Row justify="space-between" gap={spacing.md}>
           <View style={{ flex: 1, gap: 2 }}>
-            <Row gap={spacing.sm}>
+            <Row gap={spacing.sm} style={{ flexWrap: 'wrap' }}>
               <Text variant="heading">#{o.shortCode}</Text>
               <Badge label={o.paymentMethod === 'cod' ? 'Cash' : 'Paid'} tone={o.paymentMethod === 'cod' ? 'warning' : 'success'} icon={o.paymentMethod === 'cod' ? 'cash' : 'checkmark-circle'} />
             </Row>
@@ -67,12 +62,7 @@ export function OrderCard({ order: o, restaurantId }: { order: PartnerOrder; res
         />
       ) : null}
 
-      {o.status === 'ACCEPTED' ? (
-        <Row>
-          <Button title="+10 min" icon="time-outline" kind="secondary" onPress={() => act({ kind: 'extend', extraMinutes: 10 })} style={{ flex: 1 }} />
-          <Button title="Mark ready" icon="bag-check" loading={actions.isPending} onPress={() => act({ kind: 'ready' })} style={{ flex: 2 }} />
-        </Row>
-      ) : null}
+      <KitchenActions order={o} restaurant={restaurant} disabled={disabled} />
 
       {o.rider ? (
         <Row gap={spacing.sm}>

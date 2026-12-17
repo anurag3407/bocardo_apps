@@ -1,3 +1,4 @@
+import { useTypeface } from './Brand';
 import { useState } from 'react';
 import { StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
 import { Icon, type IconName } from './Icon';
@@ -16,6 +17,8 @@ export interface InputProps extends TextInputProps {
 
 export function Input({ label, error, hint, icon, prefix, trailing, style, onFocus, onBlur, multiline, ...rest }: InputProps) {
   const t = useTheme();
+  const custom = StyleSheet.flatten(style);
+  const face = useTypeface(custom?.fontWeight);
   const [focused, setFocused] = useState(false);
   const borderColor = error ? t.danger : focused ? t.brand : t.border;
   return (
@@ -40,7 +43,7 @@ export function Input({ label, error, hint, icon, prefix, trailing, style, onFoc
             setFocused(false);
             onBlur?.(e);
           }}
-          style={[styles.input, { color: t.text }, multiline && { minHeight: 88, textAlignVertical: 'top' }, style]}
+          style={[styles.input, { color: t.text }, multiline && { minHeight: 88, textAlignVertical: 'top' }, style, !custom?.fontFamily && face]}
           {...rest}
         />
         {trailing}

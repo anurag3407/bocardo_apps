@@ -8,6 +8,7 @@
 
 export * from './activeRiderOrderDto';
 export * from './appConfigDto';
+export * from './appConfigDtoIosRelease';
 export * from './callResultDto';
 export * from './callResultDtoMode';
 export * from './consentStateDto';

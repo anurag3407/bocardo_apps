@@ -33,6 +33,10 @@ export class MockPaymentProvider implements PaymentProvider {
   }
 
   async refund() {
-    return { providerRefundId: `rfnd_mock_${randomUUID()}` };
+    return { providerRefundId: `rfnd_mock_${randomUUID()}`, status: 'processed' as const };
+  }
+
+  async checkRefund({ providerRefundId }: { providerRefundId: string }) {
+    return { providerRefundId, status: 'processed' as const };
   }
 }

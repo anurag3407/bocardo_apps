@@ -1,63 +1,55 @@
-import { usePathname, useGlobalSearchParams } from 'expo-router';
-import { useEffect, useRef } from 'react';
+import { useSegments } from 'expo-router';
+import { useEffect } from 'react';
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import { consentRecord } from '@/core/api/generated/consent/consent';
 import { useSession } from '@/core/auth/session-store';
 import { env } from '@/core/config/env';
-import { useConsent } from './consent-store';
+import { POLICY_VERSION, useConsent } from './consent-store';
 import { identifyUser, resetUser, trackScreen } from './telemetry';
+import { screenName } from './usage';
 
-/**
- * Mounted once at the root: screen views, identify on sign-in / reset on sign-out, and writing
- * consent answers to the API's consent log (retried until it succeeds).
- */
+// Serialize rapid preference changes so a delayed "Allow" cannot overwrite a newer refusal.
+let syncTail = Promise.resolve();
+
 export function TelemetryEffects() {
-  const pathname = usePathname();
-  const params = useGlobalSearchParams();
+  const screen = screenName(useSegments());
   const userId = useSession((s) => s.session?.user.id ?? null);
-  const roles = useSession((s) => s.roles);
   const pendingSync = useConsent((s) => s.pendingSync);
+  const decision = useConsent((s) => s.decision);
   const analytics = useConsent((s) => s.analytics);
-  const lastPath = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!pathname || pathname === lastPath.current) return;
-    lastPath.current = pathname;
-    // route template ("/restaurant/[id]") groups screens; ids go in properties
-    trackScreen(templateOf(pathname, params), { path: pathname });
-  }, [pathname, params]);
-
-  useEffect(() => {
-    if (userId) identifyUser(userId, { roles: roles.join(',') });
+    if (userId) identifyUser(userId);
     else resetUser();
-  }, [userId, roles, analytics]);
+  }, [userId]);
 
   useEffect(() => {
-    if (!pendingSync || analytics === null) return;
-    const s = useConsent.getState();
-    consentRecord({
-      app: env.app,
-      analytics,
-      policyVersion: s.version ?? '',
-      anonymousId: s.anonymousId,
-      source: 'prompt',
-      platform: Platform.OS,
-      appVersion: Constants.expoConfig?.version,
-    })
-      .then(() => useConsent.getState().markSynced())
-      .catch(() => undefined); // retried on the next launch / sign-in
-  }, [pendingSync, analytics, userId]);
+    trackScreen(screen);
+  }, [screen, analytics, userId]);
+
+  useEffect(() => {
+    if (!pendingSync || !decision) return;
+    syncTail = syncTail.then(async () => {
+      const s = useConsent.getState();
+      if (s.decision !== decision || s.owner !== userId || !s.pendingSync ||
+          s.analytics === null || s.version !== POLICY_VERSION) return;
+      if ((useSession.getState().session?.user.id ?? null) !== userId) return;
+      const result = await consentRecord({
+        app: env.app,
+        analytics: s.analytics,
+        policyVersion: POLICY_VERSION,
+        anonymousId: s.anonymousId,
+        source: s.source,
+        platform: Platform.OS,
+        appVersion: Constants.expoConfig?.version,
+      });
+      // An anonymous response to a signed-in request isn't proof of profile sync.
+      if (!userId || (result.answeredVersion === POLICY_VERSION && result.analytics === s.analytics)) {
+        useConsent.getState().markSynced(decision);
+      }
+    }).catch(() => undefined); // Local refusal applies immediately; retry on next mount/sign-in.
+  }, [pendingSync, decision, userId]);
 
   return null;
-}
-
-/** "/restaurant/8f3…" + { id } → "/restaurant/[id]" */
-function templateOf(pathname: string, params: Record<string, string | string[] | undefined>) {
-  let out = pathname;
-  for (const [key, value] of Object.entries(params)) {
-    const v = Array.isArray(value) ? value.join('/') : value;
-    if (v && v.length > 2) out = out.replace(`/${v}`, `/[${key}]`);
-  }
-  return out;
 }

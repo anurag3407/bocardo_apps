@@ -15,8 +15,8 @@ export const APP_ICONS: AppIconOption[] = [
   {
     id: 'default',
     name: 'Bocardo Classic',
-    subtitle: 'Signature sky-blue & sunny lime bowl',
-    preview: require('../../../assets/images/icon.png'),
+    subtitle: 'Bocardo blue with the original lime and mango mark',
+    preview: require('../../../assets/images/brand-icon.png'),
   },
   {
     id: 'diwali',

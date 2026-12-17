@@ -3,21 +3,25 @@
 import clsx from 'clsx';
 import { ArrowDown, ArrowUp, Bike, Flag, Search, Star, Store, Truck } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
-import { Badge, Card, ErrorNote } from '@/components/ui';
+import { Badge, Card } from '@/components/ui';
 import { BarChart, ChartSkeleton, KpiSkeleton, KpiTile, Meter } from '@/components/ui/charts';
 import { useAdminInsightsAnalyticsPartners } from '@/core/api/generated/admin/admin';
 import type { PartnerAnalyticsDto, PartnerAnalyticsDtoRestaurantsItem, PartnerAnalyticsDtoRidersItem } from '@/core/api/generated/model';
 import { compactRupees, humanize, mins, pct } from '@/lib/format';
+import { asOf, denied, ReportNotice } from './report-state';
 import { InsightList, SectionTitle, useAnalyticsScope } from './scope';
 
 export function PartnersView() {
   const { params } = useAnalyticsScope();
-  const q = useAdminInsightsAnalyticsPartners(params, { query: { staleTime: 60_000, placeholderData: (prev) => prev } });
-  const d = q.data;
+  const q = useAdminInsightsAnalyticsPartners(params, { query: { staleTime: 60_000, refetchInterval: 180_000 } });
+  const d = denied(q.error) ? undefined : q.data;
+  const notice = <ReportNotice offline={q.isPaused} error={q.error} cached={!!d} retry={() => void q.refetch()} />;
+  if (!d && !q.isLoading) return notice;
 
   return (
     <div className={clsx('flex flex-col gap-8 transition-opacity', q.isFetching && d && 'opacity-70')}>
-      <ErrorNote error={q.error} />
+      {notice}
+      {q.dataUpdatedAt > 0 && <p className="text-xs text-muted">Last checked {asOf(q.dataUpdatedAt)}</p>}
       {d ? <Supply d={d} /> : (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
           {Array.from({ length: 5 }, (_, i) => <KpiSkeleton key={i} spark={false} />)}
@@ -251,7 +255,7 @@ function RestaurantTable({ rows }: { rows: PartnerAnalyticsDtoRestaurantsItem[] 
       </div>
     ) },
     { key: 'orders', header: 'Orders', align: 'right', sort: (r) => r.orders, cell: (r) => r.orders.toLocaleString('en-IN') },
-    { key: 'gmv', header: 'GMV', align: 'right', sort: (r) => r.gmvPaise, cell: (r) => compactRupees(r.gmvPaise) },
+    { key: 'gmv', header: 'Sales', align: 'right', sort: (r) => r.gmvPaise, cell: (r) => compactRupees(r.gmvPaise) },
     { key: 'revenue', header: 'Our revenue', align: 'right', sort: (r) => r.platformRevenuePaise, cell: (r) => compactRupees(r.platformRevenuePaise) },
     { key: 'accept', header: 'Acceptance', sort: (r) => r.acceptanceRate, cell: (r) => <RateCell value={r.acceptanceRate} warnBelow={0.85} label={`${r.name} acceptance`} /> },
     { key: 'lost', header: 'Lost', align: 'right', sort: (r) => r.cancellationRate, cell: (r) => <span className={clsx(r.cancellationRate > 0.15 && 'font-semibold text-danger')}>{pct(r.cancellationRate)}</span> },

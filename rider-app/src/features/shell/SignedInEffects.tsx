@@ -28,15 +28,20 @@ export function SignedInEffects() {
       if (data.type === 'account_status') void refreshClaims();
       void qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith('/rider/') });
     };
+    let closed = false;
     let off: (() => void) | undefined;
     enablePush(refresh)
-      .then((unsubscribe) => (off = unsubscribe))
+      .then((unsubscribe) => {
+        if (closed) unsubscribe();
+        else off = unsubscribe;
+      })
       .catch(() => undefined);
     const offTap = onNotificationTap((data) => {
       refresh(data);
       if (data.offerId || data.orderId) router.push('/(tabs)');
     });
     return () => {
+      closed = true;
       off?.();
       offTap();
     };

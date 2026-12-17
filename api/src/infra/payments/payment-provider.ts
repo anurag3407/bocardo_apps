@@ -6,6 +6,11 @@ export interface CreatedPaymentOrder {
   publicKey: string;
 }
 
+export interface ProviderRefund {
+  providerRefundId: string;
+  status: 'pending' | 'processed' | 'failed';
+}
+
 export interface PaymentProvider {
   readonly name: 'razorpay' | 'mock';
   /** Public key the apps pass to the checkout SDK. */
@@ -29,12 +34,19 @@ export interface PaymentProvider {
    */
   findCapturedPayment(
     providerOrderId: string,
-  ): Promise<{ providerPaymentId: string; method: string | null } | null>;
+  ): Promise<{ providerPaymentId: string; amountPaise: number; method: string | null } | null>;
   refund(input: {
+    /** Reuse the internal refund UUID even after ambiguous network errors. */
+    idempotencyKey: string;
     providerPaymentId: string;
     amountPaise: number;
     notes: Record<string, string>;
-  }): Promise<{ providerRefundId: string }>;
+  }): Promise<ProviderRefund>;
+  checkRefund(input: {
+    providerRefundId: string;
+    providerPaymentId: string;
+    amountPaise: number;
+  }): Promise<ProviderRefund>;
 }
 
 export const PAYMENT_PROVIDER = Symbol('PAYMENT_PROVIDER');

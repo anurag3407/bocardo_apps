@@ -3,10 +3,11 @@ import { sql } from 'kysely';
 import { AppError } from '../../common/errors/app-error';
 import { DB, json, type Db, type Executor } from '../../infra/database/database';
 import type { ClientApp } from '../../infra/database/db.types';
-import { StorageService } from '../../infra/storage/storage.service';
+import { OutboxService } from '../../platform/outbox/outbox.service';
 import { AuditService } from '../../platform/audit/audit.service';
 import { ACTIVE_ORDER_STATUSES } from '../orders/domain/order-state-machine';
 import { normalizeOtpPhone } from '../otp/otp-rules';
+import { parseIosRelease } from './users.dto';
 import type {
   DeletionRequestDto,
   ProfileDto,
@@ -28,7 +29,7 @@ export class UsersService {
   constructor(
     @Inject(DB) private readonly db: Db,
     private readonly audit: AuditService,
-    private readonly storage: StorageService,
+    private readonly outbox: OutboxService,
   ) {}
 
   async getProfile(userId: string): Promise<ProfileDto> {
@@ -58,6 +59,7 @@ export class UsersService {
         ...(input.avatarUrl !== undefined ? { avatar_url: input.avatarUrl } : {}),
       })
       .where('id', '=', userId)
+      .where('deleted_at', 'is', null)
       .execute();
     return this.getProfile(userId);
   }
@@ -67,143 +69,107 @@ export class UsersService {
       .updateTable('profiles')
       .set({ roles: sql`array_append(roles, ${role})` })
       .where('id', '=', userId)
+      .where('deleted_at', 'is', null)
       .where(sql<boolean>`not (${role} = any(roles))`)
       .execute();
   }
 
   /**
-   * Account deletion (DPDP/App Store/Play Store): personal data is anonymised; orders and ledger rows
-   * are retained for tax/accounting. Refused while an order is in flight.
+   * A shared sign-in is closed across the three apps. Keep the surrogate profile
+   * for historical order/ledger FKs, but make it unusable in this transaction.
+   * There are no network calls while these locks are held.
    */
   async deleteAccount(userId: string) {
-    const active = await this.db
-      .selectFrom('orders')
-      .select('id')
-      .where('customer_id', '=', userId)
-      .where('status', 'in', ACTIVE_ORDER_STATUSES)
-      .executeTakeFirst();
-    if (active)
-      throw AppError.conflict(
-        'ACTIVE_ORDER_EXISTS',
-        'Please wait until your current order is completed',
-      );
-
-    const activeRiderDelivery = await this.db
-      .selectFrom('orders')
-      .select('id')
-      .where('rider_id', '=', userId)
-      .where('status', 'in', ACTIVE_ORDER_STATUSES)
-      .executeTakeFirst();
-    if (activeRiderDelivery)
-      throw AppError.conflict(
-        'ACTIVE_DELIVERY_EXISTS',
-        'Please wait until your active delivery is completed',
-      );
-
-    const storagePaths: string[] = [];
     await this.db.transaction().execute(async (tx) => {
-      await tx
-        .updateTable('profiles')
-        .set({
-          full_name: 'Deleted user',
-          phone: null,
-          email: null,
-          avatar_url: null,
-          roles: ['customer'],
-          admin_role: null,
-          deleted_at: new Date(),
-          is_blocked: true,
-        })
-        .where('id', '=', userId)
-        .execute();
-      // Addresses are personal data; past orders keep their JSON snapshot.
+      const profile = await tx.selectFrom('profiles').select(['deleted_at', 'admin_role'])
+        .where('id', '=', userId).forUpdate().executeTakeFirst();
+      if (!profile || profile.deleted_at) return;
+      if (profile.admin_role === 'super_admin')
+        throw AppError.conflict('TRANSFER_ADMIN_ACCESS', 'Transfer your super admin role before deleting this account.');
+
+      // Capture pre-update paths under lock: UPDATE ... RETURNING would yield nulls.
+      const rider = await tx.selectFrom('riders')
+        .select(['aadhaar_front_path', 'aadhaar_back_path', 'pan_card_path', 'license_front_path',
+          'license_back_path', 'rc_document_path', 'bank_cheque_document_path'])
+        .where('id', '=', userId).forUpdate().executeTakeFirst();
+
+      // Only the last owner can close an outlet. Staff/manager departures and
+      // shared ownership must not erase the organisation's KYC or bank data.
+      const owned = await tx.selectFrom('restaurant_members').select('restaurant_id')
+        .where('user_id', '=', userId).where('role', '=', 'owner').execute();
+      const outlets = owned.length ? await tx.selectFrom('restaurants')
+        .select(['id', 'fssai_document_path', 'pan_document_path', 'gst_document_path', 'bank_cheque_document_path'])
+        .where('id', 'in', owned.map((m) => m.restaurant_id)).orderBy('id').forUpdate().execute() : [];
+      const others = outlets.length ? await tx.selectFrom('restaurant_members').select('restaurant_id')
+        .where('restaurant_id', 'in', outlets.map((r) => r.id))
+        .where('role', '=', 'owner').where('user_id', '!=', userId).execute() : [];
+      const shared = new Set(others.map((m) => m.restaurant_id));
+      const closing = outlets.filter((r) => !shared.has(r.id));
+      const closingIds = closing.map((r) => r.id);
+
+      const active = tx.selectFrom('orders').select('id').where('status', 'in', ACTIVE_ORDER_STATUSES).limit(1);
+      if (await active.where('customer_id', '=', userId).executeTakeFirst())
+        throw AppError.conflict('ACTIVE_ORDER_EXISTS', 'Please wait until your current order is completed');
+      if (rider && await active.where('rider_id', '=', userId).executeTakeFirst())
+        throw AppError.conflict('ACTIVE_DELIVERY_EXISTS', 'Please wait until your active delivery is completed');
+      if (closingIds.length && await active.where('restaurant_id', 'in', closingIds).executeTakeFirst())
+        throw AppError.conflict('ACTIVE_OUTLET_ORDER', 'Finish the outstanding outlet orders before closing the account');
+
+      await tx.updateTable('profiles').set({
+        full_name: 'Deleted user', phone: null, email: null, avatar_url: null,
+        roles: ['customer'], admin_role: null, deleted_at: new Date(), is_blocked: true,
+        analytics_consent: false, consent_updated_at: new Date(),
+      }).where('id', '=', userId).execute();
       await tx.deleteFrom('addresses').where('user_id', '=', userId).execute();
-      const rider = await tx
-        .updateTable('riders')
-        .set({
-          is_online: false,
-          current_order_id: null,
-          aadhaar_number: null,
-          aadhaar_front_path: null,
-          aadhaar_back_path: null,
-          pan_number: null,
-          pan_card_path: null,
-          license_number: null,
-          license_front_path: null,
-          license_back_path: null,
-          rc_number: null,
-          rc_document_path: null,
-          bank_account_number: null,
-          bank_ifsc: null,
-          bank_beneficiary_name: null,
-          bank_cheque_document_path: null,
-          current_address: null,
-          emergency_contact_phone: null,
-        })
-        .where('id', '=', userId)
-        .returning([
-          'aadhaar_front_path',
-          'aadhaar_back_path',
-          'pan_card_path',
-          'license_front_path',
-          'license_back_path',
-          'rc_document_path',
-          'bank_cheque_document_path',
-        ])
-        .executeTakeFirst();
-      if (rider)
-        storagePaths.push(
-          ...Object.values(rider).filter((p): p is string => typeof p === 'string' && p.length > 0),
-        );
-
-      // KYC documents uploaded for restaurants this user owns.
-      const owned = await tx
-        .selectFrom('restaurant_members')
-        .select('restaurant_id')
-        .where('user_id', '=', userId)
-        .execute();
-      if (owned.length) {
-        const restaurants = await tx
-          .updateTable('restaurants')
-          .set({
-            fssai_document_path: null,
-            pan_document_path: null,
-            gst_document_path: null,
-            bank_cheque_document_path: null,
-          })
-          .where(
-            'id',
-            'in',
-            owned.map((o) => o.restaurant_id),
-          )
-          .returning([
-            'fssai_document_path',
-            'pan_document_path',
-            'gst_document_path',
-            'bank_cheque_document_path',
-          ])
-          .execute();
-        for (const r of restaurants)
-          storagePaths.push(
-            ...Object.values(r).filter((p): p is string => typeof p === 'string' && p.length > 0),
-          );
-      }
       await tx.deleteFrom('device_tokens').where('user_id', '=', userId).execute();
-    });
+      await tx.deleteFrom('restaurant_members').where('user_id', '=', userId).execute();
 
-    // Storage deletion is best-effort but reported; the DB no longer references it.
-    await this.storage.remove('kyc-documents', storagePaths);
+      if (rider) {
+        await tx.updateTable('riders').set({
+          is_online: false, current_order_id: null, kyc_status: 'suspended',
+          last_lat: null, last_lng: null, last_seen_at: null, city_id: null,
+          aadhaar_number: null, aadhaar_front_path: null, aadhaar_back_path: null,
+          pan_number: null, pan_card_path: null, vehicle_number: null, license_number: null,
+          license_expiry_date: null, license_front_path: null, license_back_path: null,
+          rc_number: null, rc_document_path: null, insurance_policy_number: null, insurance_expiry_date: null,
+          bank_account_number: null, bank_ifsc: null, bank_beneficiary_name: null, bank_name: null,
+          bank_cheque_document_path: null, current_address: null, dob: null, gender: null,
+          emergency_contact_name: null, emergency_contact_phone: null, emergency_contact_relation: null,
+          rejection_reason: null,
+        }).where('id', '=', userId).execute();
+        await tx.deleteFrom('rider_location_pings').where('rider_id', '=', userId).execute();
+      }
+      if (closingIds.length) {
+        await tx.updateTable('restaurants').set({
+          is_open: false, status: 'suspended',
+          phone: null, email: null, owner_name: null, owner_phone: null, owner_email: null,
+          fssai_document_path: null, pan_document_path: null, gst_document_path: null,
+          bank_cheque_document_path: null, bank_account_number: null, bank_ifsc: null,
+          bank_beneficiary_name: null, bank_name: null, pan_number: null, rejection_reason: null,
+        }).where('id', 'in', closingIds).execute();
+      }
+      const docs = [
+        ...Object.values(rider ?? {}),
+        ...closing.flatMap((r) => [r.fssai_document_path, r.pan_document_path, r.gst_document_path, r.bank_cheque_document_path]),
+      ];
+      const paths = [...new Set(docs.filter((path): path is string =>
+        typeof path === 'string' && path.startsWith(`${userId}/`) && !path.includes('..')))];
+      // An auth outage must not block document erasure (or vice versa).
+      await this.outbox.enqueue(tx, 'account.identity.delete', { userId });
+      if (paths.length) await this.outbox.enqueue(tx, 'account.kyc.delete', { userId, paths });
+    });
   }
 
   async appConfig(app: ClientApp) {
     const rows = await this.db
       .selectFrom('app_config')
       .select(['key', 'value'])
-      .where('key', 'in', ['min_app_version', 'app_releases', 'support', 'campaign_icon'])
+      .where('key', 'in', ['min_app_version', 'app_releases', 'ios_releases', 'support', 'campaign_icon'])
       .execute();
     const byKey = Object.fromEntries(rows.map((r) => [r.key, r.value])) as {
       min_app_version?: Record<string, string>;
       app_releases?: Record<string, AppReleaseEntry>;
+      ios_releases?: Partial<Record<ClientApp, unknown>>;
       support?: { phone?: string; email?: string };
       campaign_icon?: Record<string, string> | string;
     };
@@ -221,6 +187,7 @@ export class UsersService {
       supportPhone: byKey.support?.phone ?? null,
       supportEmail: byKey.support?.email ?? null,
       campaignIcon: campaign ?? null,
+      iosRelease: parseIosRelease(byKey.ios_releases?.[app]),
     };
   }
 

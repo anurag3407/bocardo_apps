@@ -1,6 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { sql } from 'kysely';
 import { AppError } from '../../common/errors/app-error';
 import { iso } from '../../common/http/schemas';
 import { generateShortCode } from '../../common/utils/codes';
@@ -65,17 +64,25 @@ export class OrdersService {
 
     let payment: Awaited<ReturnType<OrdersService['openPaymentSession']>>;
     try {
-      payment = await this.openPaymentSession(order);
+      payment = await this.openPaymentSession(order.id, userId);
     } catch (err) {
-      this.logger.error(`payment session failed for ${order.id}: ${(err as Error).message}`);
-      await this.workflow.run((tx) =>
-        this.workflow.transition(tx, {
+      if (err instanceof AppError) throw err;
+      this.logger.error('Payment session could not be started');
+      await this.workflow.run(async (tx) => {
+        const latest = await this.workflow.lock(tx, order.id);
+        if (latest.status !== 'PAYMENT_PENDING') return;
+        const pending = await tx.selectFrom('payments').select('id')
+          .where('order_id', '=', order.id).where('status', '=', 'pending').executeTakeFirst();
+        if (pending) return; // Another session or a committed insert survived the error.
+        await this.workflow.transition(tx, {
           orderId: order.id,
+          lockedOrder: latest,
           to: 'PAYMENT_FAILED',
           actor: { type: 'system', id: null },
           patch: { payment_status: 'failed' },
-        }),
-      );
+        });
+        await this.coupons.releaseInTx(tx, order.id);
+      });
       throw new AppError(
         502,
         'PAYMENT_PROVIDER_ERROR',
@@ -88,25 +95,7 @@ export class OrdersService {
 
   /** Re-opens checkout for an order still awaiting payment (app was killed, user retried). */
   async paymentSession(userId: string, orderId: string) {
-    const order = await this.ownedOrder(userId, orderId);
-    if (order.status !== 'PAYMENT_PENDING')
-      throw AppError.conflict('PAYMENT_NOT_PENDING', 'This order does not need payment');
-    const existing = await this.db
-      .selectFrom('payments')
-      .selectAll()
-      .where('order_id', '=', orderId)
-      .where('status', '=', 'pending')
-      .executeTakeFirst();
-    if (existing) {
-      return {
-        provider: this.payments.name,
-        providerOrderId: existing.provider_order_id,
-        amountPaise: existing.amount_paise,
-        currency: 'INR' as const,
-        publicKey: this.payments.publicKey,
-      };
-    }
-    return this.openPaymentSession(order);
+    return this.openPaymentSession(orderId, userId);
   }
 
   async cancelByCustomer(userId: string, orderId: string, reason: string) {
@@ -240,6 +229,15 @@ export class OrdersService {
     quote: StoredQuote,
     input: PlaceOrderDto,
   ): Promise<Order> {
+    // Coordinate with account closure, even when a quote outlives its session.
+    const customer = await tx.selectFrom('profiles').select('id')
+      .where('id', '=', userId).where('deleted_at', 'is', null)
+      .where('is_blocked', '=', false).forShare().executeTakeFirst();
+    if (!customer) throw AppError.forbidden('This account is not active');
+    const outlet = await tx.selectFrom('restaurants').select('id')
+      .where('id', '=', quote.restaurantId).where('status', '=', 'active')
+      .where('is_open', '=', true).forShare().executeTakeFirst();
+    if (!outlet) throw AppError.unprocessable('RESTAURANT_CLOSED', 'This outlet is no longer taking orders');
     if (input.replacePendingOrderId) {
       const prev = await this.workflow.lock(tx, input.replacePendingOrderId);
       if (prev.customer_id !== userId) throw AppError.notFound('Order');
@@ -363,13 +361,14 @@ export class OrdersService {
     return tx.selectFrom('orders').selectAll().where('id', '=', orderId).executeTakeFirstOrThrow();
   }
 
-  private async openPaymentSession(order: Order) {
-    // Serialize session creation per order: two devices tapping "pay" must not
-    // open two gateway orders for the same checkout.
+  private async openPaymentSession(orderId: string, userId: string) {
+    // Serialize against cancellation, capture and concurrent checkout on the same row.
+    // The adapter bounds the gateway request to eight seconds.
     return this.db.transaction().execute(async (tx) => {
-      await sql`select pg_advisory_xact_lock(hashtext(${`payment-session:${order.id}`}))`.execute(
-        tx,
-      );
+      const order = await this.workflow.lock(tx, orderId);
+      if (order.customer_id !== userId) throw AppError.notFound('Order');
+      if (order.status !== 'PAYMENT_PENDING' || order.payment_method !== 'online')
+        throw AppError.conflict('PAYMENT_NOT_PENDING', 'This order does not need payment');
       const existing = await tx
         .selectFrom('payments')
         .selectAll()
@@ -377,6 +376,8 @@ export class OrdersService {
         .where('status', '=', 'pending')
         .executeTakeFirst();
       if (existing) {
+        if (existing.amount_paise !== order.total_paise || existing.provider !== this.payments.name)
+          throw AppError.conflict('PAYMENT_MISMATCH', 'Payment details do not match. Please contact support.');
         return {
           provider: this.payments.name,
           providerOrderId: existing.provider_order_id,
@@ -391,34 +392,14 @@ export class OrdersService {
         receipt: order.short_code,
         notes: { orderId: order.id, shortCode: order.short_code },
       });
-      try {
-        await tx
-          .insertInto('payments')
-          .values({
-            order_id: order.id,
-            provider: this.payments.name,
-            provider_order_id: session.providerOrderId,
-            amount_paise: session.amountPaise,
-          })
-          .execute();
-      } catch (err) {
-        // Unique "one pending payment" backstop: another instance won the race.
-        if ((err as { code?: string }).code !== '23505') throw err;
-        const winner = await tx
-          .selectFrom('payments')
-          .selectAll()
-          .where('order_id', '=', order.id)
-          .where('status', '=', 'pending')
-          .executeTakeFirst();
-        if (!winner) throw err;
-        return {
-          provider: this.payments.name,
-          providerOrderId: winner.provider_order_id,
-          amountPaise: winner.amount_paise,
-          currency: 'INR' as const,
-          publicKey: this.payments.publicKey,
-        };
-      }
+      if (session.amountPaise !== order.total_paise || session.currency !== 'INR')
+        throw new Error('Gateway terms mismatch');
+      await tx.insertInto('payments').values({
+        order_id: order.id,
+        provider: this.payments.name,
+        provider_order_id: session.providerOrderId,
+        amount_paise: session.amountPaise,
+      }).execute();
       return { provider: this.payments.name, ...session };
     });
   }

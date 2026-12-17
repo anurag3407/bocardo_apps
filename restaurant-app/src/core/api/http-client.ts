@@ -11,9 +11,11 @@ import { ApiError } from './api-error';
 const TIMEOUT_MS = 15_000;
 
 async function send(url: string, init: RequestInit, token: string | undefined): Promise<Response> {
+  if (init.signal?.aborted) throw new ApiError(0, 'CANCELLED', 'Request cancelled.');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-  init.signal?.addEventListener('abort', () => controller.abort());
+  const cancel = () => controller.abort();
+  init.signal?.addEventListener('abort', cancel, { once: true });
   try {
     return await fetch(`${env.apiUrl}${url}`, {
       ...init,
@@ -33,6 +35,7 @@ async function send(url: string, init: RequestInit, token: string | undefined): 
     throw new ApiError(0, 'NETWORK_ERROR', message);
   } finally {
     clearTimeout(timer);
+    init.signal?.removeEventListener('abort', cancel);
   }
 }
 

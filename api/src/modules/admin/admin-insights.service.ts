@@ -11,6 +11,7 @@ import {
 import { DB, type Db } from '../../infra/database/database';
 import type { Insight } from './admin-analytics.dto';
 import { istDayStart } from './admin-analytics.service';
+import { orderAllocations, orderRefunds } from './admin-costs';
 import type {
   AccessMatrixDto,
   AnalyticsDto,
@@ -172,9 +173,27 @@ export class AdminInsightsService {
     };
   }
 
-  async analytics(q: AnalyticsQueryDto): Promise<AnalyticsDto> {
-    const days = q.days;
+  // Same aggregate permissions for every reader. Coalesce concurrent requests, evict
+  // failed requests immediately, and never reuse a report across an IST date change.
+  private readonly reports = new Map<string, { until: number; report: Promise<AnalyticsDto> }>();
+
+  analytics(q: AnalyticsQueryDto): Promise<AnalyticsDto> {
     const end = new Date();
+    const key = `${q.cityId ?? 'all'}:${q.days}`;
+    const hit = this.reports.get(key);
+    if (hit && end.getTime() < hit.until) return hit.report;
+    const until = Math.min(end.getTime() + 60_000, istDayStart(end, -1).getTime());
+    const report = this.loadAnalytics(q, end).catch((error: unknown) => {
+      if (this.reports.get(key)?.report === report) this.reports.delete(key);
+      throw error;
+    });
+    this.reports.set(key, { until, report });
+    if (this.reports.size > 100) this.reports.delete(this.reports.keys().next().value!);
+    return report;
+  }
+
+  private async loadAnalytics(q: AnalyticsQueryDto, end: Date): Promise<AnalyticsDto> {
+    const days = q.days;
     const start = istDayStart(end, days - 1);
     const prevStart = new Date(start.getTime() - days * 86_400_000);
     // like-for-like: the previous period stops at the same time of day, so a half-finished
@@ -256,18 +275,6 @@ export class AdminInsightsService {
         from w
       `.execute(this.db);
 
-    const ledgerSelect = (from: Date, to: Date) =>
-      this.db
-        .selectFrom('ledger_entries as l')
-        .innerJoin('orders as o', 'o.id', 'l.order_id')
-        .select(['l.account_type', sql<number>`coalesce(sum(l.amount_paise), 0)`.as('amount')])
-        .where('l.account_type', 'in', ['platform', 'restaurant', 'rider'])
-        .where('l.created_at', '>=', from)
-        .where('l.created_at', '<', to)
-        .$if(!!city, (b) => b.where('o.city_id', '=', city!))
-        .groupBy('l.account_type')
-        .execute();
-
     const [
       cur,
       prev,
@@ -281,6 +288,7 @@ export class AdminInsightsService {
       prevCustomers,
       ledger,
       prevLedger,
+      refunds,
       breakdown,
       failed,
     ] = await Promise.all([
@@ -332,8 +340,9 @@ export class AdminInsightsService {
         .execute(),
       customersSelect(start, end),
       customersSelect(prevStart, prevEnd),
-      ledgerSelect(start, end),
-      ledgerSelect(prevStart, prevEnd),
+      orderAllocations(this.db, { start, end, city }),
+      orderAllocations(this.db, { start: prevStart, end: prevEnd, city }),
+      orderRefunds(this.db, { start, end, city }),
       base(start, end)
         .where('o.status', '=', 'DELIVERED')
         .select([
@@ -359,8 +368,6 @@ export class AdminInsightsService {
     const n = (v: unknown) => Number(v ?? 0);
     const minutes = (v: unknown) =>
       v === null || v === undefined ? null : Math.round(Number(v) * 10) / 10;
-    const account = (rows: { account_type: string; amount: number }[], type: string) =>
-      n(rows.find((r) => r.account_type === type)?.amount);
     const curOrders = n(cur.orders);
     const curDelivered = n(cur.delivered);
     const prevDelivered = n(prev.delivered);
@@ -402,7 +409,7 @@ export class AdminInsightsService {
         gmvPaise: n(cur.gmv),
         aovPaise: curDelivered ? Math.round(n(cur.gmv) / curDelivered) : 0,
         discountPaise: n(cur.discount),
-        platformRevenuePaise: account(ledger, 'platform'),
+        platformRevenuePaise: ledger.platform,
         cancellationRate: ratio(n(cur.cancelled), curOrders),
         avgDeliveryMinutes: minutes(cur.avg_minutes),
         activeCustomers: n(c.active),
@@ -416,7 +423,7 @@ export class AdminInsightsService {
         gmvPaise: n(prev.gmv),
         aovPaise: prevDelivered ? Math.round(n(prev.gmv) / prevDelivered) : 0,
         cancellationRate: ratio(n(prev.cancelled), n(prev.orders)),
-        platformRevenuePaise: account(prevLedger, 'platform'),
+        platformRevenuePaise: prevLedger.platform,
         discountPaise: n(prev.discount),
         avgDeliveryMinutes: minutes(prev.avg_minutes),
         activeCustomers: n(pc.active),
@@ -428,6 +435,12 @@ export class AdminInsightsService {
       hourly: hours,
       weekHour: grid,
       paymentMix: { online: n(cur.online), cod: n(cur.cod), paymentFailed: n(failed.n) },
+      asOf: end.toISOString(),
+      costs: {
+        settledDeliveries: ledger.settled,
+        previousSettledDeliveries: prevLedger.settled,
+        ...refunds,
+      },
       revenue: {
         itemTotalPaise: n(breakdown.items),
         deliveryFeePaise: n(breakdown.delivery),
@@ -436,9 +449,9 @@ export class AdminInsightsService {
         taxPaise: n(breakdown.tax),
         tipPaise: n(breakdown.tip),
         discountPaise: n(breakdown.discount),
-        restaurantEarningsPaise: account(ledger, 'restaurant'),
-        riderEarningsPaise: account(ledger, 'rider'),
-        platformEarningsPaise: account(ledger, 'platform'),
+        restaurantEarningsPaise: ledger.restaurant,
+        riderEarningsPaise: ledger.rider,
+        platformEarningsPaise: ledger.platform,
       },
       topRestaurants: top.map((r) => ({
         id: r.id,
@@ -483,7 +496,7 @@ export function growthInsights(a: AnalyticsDto): Insight[] {
     });
   }
   const aov = change(a.totals.aovPaise, a.previous.aovPaise);
-  if (aov !== null && Math.abs(aov) >= 0.08) {
+  if (a.totals.delivered && aov !== null && Math.abs(aov) >= 0.08) {
     out.push({
       tone: aov > 0 ? 'good' : 'warning',
       title: `Average basket ${aov > 0 ? 'grew' : 'shrank'} ${pctText(aov)}`,
@@ -513,11 +526,13 @@ export function growthInsights(a: AnalyticsDto): Insight[] {
       });
     }
   }
-  if (a.totals.gmvPaise > 0 && a.totals.discountPaise / a.totals.gmvPaise > 0.15) {
+  const beforeDiscounts = a.totals.gmvPaise + a.totals.discountPaise;
+  if (beforeDiscounts > 0 && a.totals.discountPaise / beforeDiscounts > 0.15) {
     out.push({
       tone: 'warning',
-      title: `Discounts are ${pctText(a.totals.discountPaise / a.totals.gmvPaise)} of GMV`,
-      detail: 'Promotions cost more than 15% of delivered value. Check coupon ROI.',
+      title: `Discounts are ${pctText(a.totals.discountPaise / beforeDiscounts)} of the original bill`,
+      detail:
+        'Compare coupon use with delivered sales. Some discounts may be funded by restaurants.',
       href: '/analytics/customers',
     });
   }

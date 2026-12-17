@@ -1,15 +1,21 @@
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Keyboard, KeyboardAvoidingView, Linking, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, Keyboard, KeyboardAvoidingView, Linking, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { normalizePhone, sendOtp } from '@/core/auth/auth-actions';
 import { env } from '@/core/config/env';
-import { Button, Input, Logo, radius, Row, spacing, Text, useTheme } from '@/ui';
+import { Art, Button, Input, Logo, radius, spacing, Text, useMotion, useTheme } from '@/ui';
 
-/** Sky hero with the brand mark, white sheet with the phone field (Zomato-style entry). */
-export function LoginScreen({ headline = 'Food you love,\ndelivered fast', tag }: { headline?: string; tag?: string }) {
+function viewPolicy(url: string) {
+  void Linking.openURL(url).catch(() => Alert.alert("Couldn't open this link", 'Please try again later.'));
+}
+export function LoginScreen({ headline = 'Your favourites,\nat your door.', tag }: { headline?: string; tag?: string }) {
   const t = useTheme();
+  const motion = useMotion();
+  const sending = useRef(false);
+  const { height, width, fontScale } = useWindowDimensions();
+  const compact = height < 720 || width / fontScale < 360;
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const [phone, setPhone] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -17,7 +23,7 @@ export function LoginScreen({ headline = 'Food you love,\ndelivered fast', tag }
 
   // the hero flexes to fill the screen, so without this the sheet stays under the keyboard
   useEffect(() => {
-    const toSheet = () => scroll.current?.scrollToEnd({ animated: true });
+    const toSheet = () => scroll.current?.scrollToEnd({ animated: motion });
     let timer: ReturnType<typeof setTimeout> | undefined;
     // rAF catches the resize; the delayed call lands after the keyboard animation settles
     const sub = Keyboard.addListener('keyboardDidShow', () => {
@@ -29,11 +35,13 @@ export function LoginScreen({ headline = 'Food you love,\ndelivered fast', tag }
       sub.remove();
       clearTimeout(timer);
     };
-  }, []);
+  }, [motion]);
 
   const submit = async () => {
     const normalized = normalizePhone(phone);
     if (!normalized) return setError('Enter a valid 10-digit mobile number');
+    if (sending.current) return;
+    sending.current = true;
     setError(null);
     setLoading(true);
     try {
@@ -42,6 +50,7 @@ export function LoginScreen({ headline = 'Food you love,\ndelivered fast', tag }
     } catch (e) {
       setError((e as Error).message);
     } finally {
+      sending.current = false;
       setLoading(false);
     }
   };
@@ -53,18 +62,25 @@ export function LoginScreen({ headline = 'Food you love,\ndelivered fast', tag }
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
         <ScrollView ref={scroll} contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled" bounces={false}>
           <SafeAreaView edges={['top']} style={styles.hero}>
-            <Logo size={56} wordmark tag={tag} />
+            <Logo size={compact ? 46 : 54} wordmark onCyan tag={tag} />
             <View style={{ gap: spacing.md }}>
-              <Text variant="display" color={t.ink} style={{ fontSize: 36, lineHeight: 42 }}>{headline}</Text>
-              <Row gap={spacing.sm}>
-                <View style={[styles.dot, { backgroundColor: t.lime }]} />
-                <View style={[styles.dot, { backgroundColor: t.sun }]} />
-                <View style={[styles.dot, { backgroundColor: t.ink }]} />
-              </Row>
+              <View style={styles.stickers} accessible={false}>
+                <View style={[styles.sticker, { backgroundColor: t.lime, transform: [{ rotate: '-10deg' }] }]}>
+                  <Art name="noodles" size={compact ? 54 : 72} motion="pop" />
+                </View>
+                <View style={[styles.sticker, { backgroundColor: '#FFFDEF', transform: [{ rotate: '7deg' }] }]}>
+                  <Art name="burger" size={compact ? 60 : 84} motion="pop" />
+                </View>
+                <View style={[styles.sticker, { backgroundColor: t.sun, transform: [{ rotate: '-8deg' }] }]}>
+                  <Art name="chai" size={compact ? 50 : 68} motion="pop" />
+                </View>
+              </View>
+              <Text variant="display" color={t.ink} style={{ fontSize: compact ? 32 : 40, lineHeight: compact ? 37 : 46 }}>{headline}</Text>
             </View>
           </SafeAreaView>
 
           <SafeAreaView edges={['bottom']} style={[styles.sheet, { backgroundColor: t.background }]}>
+            <View style={styles.form}>
             <View style={styles.divider}>
               <View style={[styles.rule, { backgroundColor: t.border }]} />
               <Text variant="label" muted>Log in or sign up</Text>
@@ -77,7 +93,8 @@ export function LoginScreen({ headline = 'Food you love,\ndelivered fast', tag }
               keyboardType="phone-pad"
               autoComplete="tel"
               textContentType="telephoneNumber"
-              maxLength={14}
+              editable={!loading}
+              maxLength={16}
               value={phone}
               onChangeText={(v) => {
                 setPhone(v);
@@ -87,28 +104,31 @@ export function LoginScreen({ headline = 'Food you love,\ndelivered fast', tag }
               onSubmitEditing={submit}
               style={{ fontSize: 17, fontWeight: '600', letterSpacing: 0.5 }}
             />
-            <Button title="Continue" size="lg" loading={loading} disabled={phone.replace(/\D/g, '').length < 10} onPress={submit} />
+            <Button title="Send verification code" size="lg" loading={loading} disabled={phone.replace(/\D/g, '').length < 10} onPress={submit} />
             <Text variant="caption" subtle center>
               {"By continuing, you agree to Bocardo's "}
               <Text
                 variant="caption"
-                color={t.brand}
+                color={t.brandText}
                 style={{ textDecorationLine: 'underline' }}
-                onPress={() => void Linking.openURL(`${env.webUrl}/terms`)}
+                accessibilityRole="link"
+                onPress={() => viewPolicy(`${env.webUrl}/terms`)}
               >
                 Terms of Service
               </Text>
               {' and '}
               <Text
                 variant="caption"
-                color={t.brand}
+                color={t.brandText}
                 style={{ textDecorationLine: 'underline' }}
-                onPress={() => void Linking.openURL(`${env.webUrl}/privacy`)}
+                accessibilityRole="link"
+                onPress={() => viewPolicy(`${env.webUrl}/privacy`)}
               >
                 Privacy Policy
               </Text>
               {'.'}
             </Text>
+            </View>
           </SafeAreaView>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -117,8 +137,10 @@ export function LoginScreen({ headline = 'Food you love,\ndelivered fast', tag }
 }
 
 const styles = StyleSheet.create({
-  hero: { flex: 1, minHeight: 300, justifyContent: 'space-between', paddingHorizontal: spacing.xl, paddingTop: spacing.xl, paddingBottom: spacing.xxl },
-  dot: { width: 10, height: 10, borderRadius: 5 },
+  hero: { width: '100%', maxWidth: 600, alignSelf: 'center', flexGrow: 1, gap: spacing.lg, minHeight: 270, justifyContent: 'space-between', paddingHorizontal: spacing.xl, paddingTop: spacing.xl, paddingBottom: spacing.xxl },
+  stickers: { flexDirection: 'row', alignItems: 'center', paddingLeft: spacing.sm },
+  sticker: { borderRadius: 96, padding: 9, borderWidth: 2, borderColor: '#0A2028', marginLeft: -8 },
+  form: { width: '100%', maxWidth: 552, alignSelf: 'center', gap: spacing.lg },
   sheet: { borderTopLeftRadius: radius.xl + 4, borderTopRightRadius: radius.xl + 4, padding: spacing.xl, gap: spacing.lg },
   divider: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginBottom: spacing.xs },
   rule: { flex: 1, height: StyleSheet.hairlineWidth },

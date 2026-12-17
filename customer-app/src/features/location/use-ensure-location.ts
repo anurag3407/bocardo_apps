@@ -18,9 +18,14 @@ export function useEnsureDeliveryLocation() {
       set({ addressId: preferred.id, label: preferred.label === 'other' ? preferred.line1 : capitalize(preferred.label), lat: preferred.lat, lng: preferred.lng });
       return;
     }
+    let cancelled = false;
     currentLocation()
-      .then((c) => set({ addressId: null, label: 'Current location', ...c }))
-      .catch((e: Error) => setGpsError(e.message));
+      .then((c) => {
+        // Never replace an address the customer picked while the GPS dialog was open.
+        if (!cancelled && !useDeliveryLocation.getState().location) set({ addressId: null, label: 'Current location', ...c });
+      })
+      .catch((e: Error) => { if (!cancelled) setGpsError(e.message); });
+    return () => { cancelled = true; };
   }, [location, addresses.isLoading, addresses.data, set]);
 
   return { location, gpsError };

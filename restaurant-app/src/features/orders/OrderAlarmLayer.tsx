@@ -3,7 +3,9 @@ import { router } from 'expo-router';
 import { useCallback, useEffect } from 'react';
 import { Modal, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { getPartnerListOrdersQueryKey, usePartnerListOrders } from '@/core/api/generated/partner/partner';
+import { KitchenActions } from './KitchenActions';
+import { useActiveOrders } from './use-active-orders';
+import { getPartnerListOrdersQueryKey } from '@/core/api/generated/partner/partner';
 import { pollWhileRealtime, useRealtime } from '@/core/realtime/use-realtime';
 import { useCurrentRestaurant } from '@/features/outlet/selected-restaurant';
 import { formatPaise, formatTime } from '@/lib/format';
@@ -36,16 +38,12 @@ export function OrderAlarmLayer() {
     setRealtimeConnected(live);
   }, [live, setRealtimeConnected]);
 
-  const orders = usePartnerListOrders(
-    rid,
-    { scope: 'active', limit: 50 },
-    { query: { enabled: !!rid, refetchInterval: pollWhileRealtime(live, 10_000, 30_000) } },
-  );
-
-  const alarming = (orders.data?.items ?? []).filter((o) => isOrderAlarming(o, dismissedIds));
+  const orders = useActiveOrders(rid, pollWhileRealtime(live, 10_000, 30_000));
+  const alarming = (orders.data ?? []).filter((o) => isOrderAlarming(o, dismissedIds));
   useRinger(alarming.length > 0);
 
-  if (!alarming.length) return null;
+  if (!current || !alarming.length) return null;
+  const awaiting = alarming.filter((o) => o.status === 'PLACED').length;
 
   const dismissAll = () => dismiss(alarming.map((o) => o.id));
   const openOrder = (orderId: string) => {
@@ -55,25 +53,24 @@ export function OrderAlarmLayer() {
 
   return (
     <Modal visible animationType="fade" transparent={false} onRequestClose={() => undefined}>
-      <SafeAreaView style={[styles.container, { backgroundColor: t.brand }]} edges={['top', 'bottom']}>
-        <View style={styles.header}>
-          <IconBadge name="notifications" size={64} background="rgba(255,255,255,0.2)" color="#FFFFFF" />
+      <SafeAreaView style={[styles.container, { backgroundColor: t.sky }]} edges={['top', 'bottom', 'left', 'right']}>
+        <ScrollView style={styles.list} contentContainerStyle={{ gap: spacing.md, paddingBottom: spacing.md }}>
+          <View style={styles.header}>
+          <IconBadge name="notifications" size={54} background={t.lime} color={t.ink} />
           <View style={{ alignItems: 'center', gap: spacing.xs }}>
-            <Text variant="title" color="#FFFFFF" style={{ fontSize: 26, textAlign: 'center' }}>
+            <Text variant="title" color={t.ink} style={{ fontSize: 26, textAlign: 'center' }}>
               {alarming.length === 1 ? 'New order received' : `${alarming.length} new orders received`}
             </Text>
-            <Text color="rgba(255,255,255,0.9)" style={{ textAlign: 'center' }}>
-              Auto-accepted — alarm keeps ringing until dismissed
+            <Text color={t.ink} style={{ textAlign: 'center' }}>
+              {awaiting ? 'Review incoming orders. Silencing the bell does not accept them.' : 'Already accepted. Check the items before you start cooking.'}
             </Text>
           </View>
-        </View>
-
-        <ScrollView style={styles.list} contentContainerStyle={{ gap: spacing.md, paddingBottom: spacing.md }}>
+          </View>
           {alarming.map((o) => (
             <Card key={o.id} style={{ gap: spacing.md }}>
               <Row justify="space-between" gap={spacing.md}>
                 <View style={{ flex: 1, gap: 2 }}>
-                  <Row gap={spacing.sm}>
+                  <Row gap={spacing.sm} style={{ flexWrap: 'wrap' }}>
                     <Text variant="heading">#{o.shortCode}</Text>
                     <Badge
                       label={o.paymentMethod === 'cod' ? 'Cash' : 'Paid'}
@@ -113,11 +110,9 @@ export function OrderAlarmLayer() {
                 </Row>
               ) : null}
 
+              {o.status === 'PLACED' ? <KitchenActions order={o} restaurant={current} disabled={!!orders.error} /> : null}
               {alarming.length > 1 ? (
-                <Row gap={spacing.sm}>
-                  <Button title="Open" kind="secondary" onPress={() => openOrder(o.id)} style={{ flex: 1 }} />
-                  <Button title="Dismiss" icon="notifications-off" onPress={() => dismiss(o.id)} style={{ flex: 1 }} />
-                </Row>
+                <Button title="Silence this order" icon="notifications-off" kind="outline" onPress={() => dismiss(o.id)} />
               ) : null}
             </Card>
           ))}
@@ -125,24 +120,24 @@ export function OrderAlarmLayer() {
 
         <View style={styles.footer}>
           {alarming.length === 1 ? (
-            <Row gap={spacing.sm}>
+            <Row gap={spacing.sm} style={{ flexWrap: 'wrap' }}>
               <Button
-                title="View details"
+                title="Details"
                 kind="secondary"
                 onPress={() => openOrder(alarming[0].id)}
-                style={{ flex: 1 }}
+                style={{ flexGrow: 1, flexBasis: 94 }}
               />
               <Button
-                title="Dismiss alarm"
+                title="Silence bell"
                 icon="notifications-off"
                 size="lg"
                 onPress={dismissAll}
-                style={{ flex: 2, backgroundColor: t.ink }}
+                style={{ flexGrow: 2, flexBasis: 162, backgroundColor: t.ink }}
               />
             </Row>
           ) : (
             <Button
-              title={`Dismiss all alarms (${alarming.length})`}
+              title={`Silence all (${alarming.length})`}
               icon="notifications-off"
               size="lg"
               onPress={dismissAll}

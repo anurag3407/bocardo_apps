@@ -13,7 +13,7 @@ import {
   setConsent,
   useConsent,
 } from '@/core/telemetry/consent';
-import { identifyAdmin, startAnalytics, stopAnalytics } from '@/core/telemetry/telemetry';
+import { identifyAdmin, resetTelemetry, startAnalytics, stopAnalytics } from '@/core/telemetry/telemetry';
 
 /**
  * Cookie banner: asks once per policy version, re-opens from "Cookie preferences". Rejecting is
@@ -25,15 +25,38 @@ export function ConsentBanner() {
   const [analyticsChoice, setAnalytics] = useState<boolean | null>(null);
   // re-opened from "Cookie preferences": show the toggles, preset to the current choice
   const custom = customState || prefsOpen;
-  const analytics = analyticsChoice ?? consent?.analytics ?? true;
+  const analytics = analyticsChoice ?? consent?.analytics ?? false;
 
-  // start analytics for returning visitors who already accepted
+  // Apply cross-tab withdrawals too. Late claims from an older session must not reattach its identity.
   useEffect(() => {
-    if (consent?.analytics) {
-      startAnalytics();
-      void supabase.auth.getClaims().then(({ data }) => identifyAdmin(data?.claims as AdminClaims | undefined));
+    if (consent === undefined) return;
+    if (!consent?.analytics) {
+      stopAnalytics();
+      return;
     }
-  }, [consent?.analytics]);
+    startAnalytics();
+    let version = 0;
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      const attempt = ++version;
+      if (!session) {
+        resetTelemetry();
+        return;
+      }
+      // Run outside Supabase's auth callback to avoid re-entering its auth lock.
+      queueMicrotask(() => {
+        if (attempt !== version) return;
+        void supabase.auth.getClaims().then(({ data }) => {
+          if (attempt === version) identifyAdmin(data?.claims as AdminClaims | undefined);
+        }).catch(() => {
+          if (attempt === version) resetTelemetry();
+        });
+      });
+    });
+    return () => {
+      ++version;
+      subscription.unsubscribe();
+    };
+  }, [consent]);
 
   if (consent === undefined) return null; // server render / first paint
   if (consent && !prefsOpen) return null;
@@ -95,7 +118,7 @@ export function ConsentBanner() {
             <BarChart3 className="mt-0.5 size-4 shrink-0 text-muted" aria-hidden />
             <span className="flex-1">
               <span className="block text-sm font-semibold">Analytics</span>
-              <span className="block text-xs text-muted">Page views, clicks and performance (PostHog); your account on error reports (Sentry).</span>
+              <span className="block text-xs text-muted">Page views and selected actions (PostHog); your account on error reports (Sentry).</span>
             </span>
             <input
               type="checkbox"

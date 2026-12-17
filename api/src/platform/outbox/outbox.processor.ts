@@ -137,7 +137,9 @@ export class OutboxProcessor implements OnModuleInit, OnApplicationShutdown {
       // not stop the refund or ledger handler on the same event. All money
       // handlers are idempotent, so a retry is safe.
       const errors: Error[] = [];
-      for (const handler of this.registry.handlersFor(row.topic)) {
+      const handlers = this.registry.handlersFor(row.topic);
+      if (!handlers.length) throw new Error('No handler registered for outbox topic');
+      for (const handler of handlers) {
         try {
           await handler(row.payload);
         } catch (err) {

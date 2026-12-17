@@ -244,32 +244,36 @@ export class PartnerRestaurantService {
   }
 
   async list(userId: string): Promise<PartnerRestaurantDto[]> {
-    const rows = await this.db
-      .selectFrom('restaurant_members')
-      .select('restaurant_id')
-      .where('user_id', '=', userId)
-      .execute();
-    return Promise.all(rows.map((r) => this.get(userId, r.restaurant_id)));
+    return this.loadOutlets(userId);
   }
 
   async get(userId: string, restaurantId: string): Promise<PartnerRestaurantDto> {
-    const r = await this.db
-      .selectFrom('restaurants as r')
+    const [outlet] = await this.loadOutlets(userId, restaurantId);
+    if (!outlet) throw AppError.notFound('Restaurant');
+    return outlet;
+  }
+
+  /** One membership query and one hours query, independent of outlet count. */
+  private async loadOutlets(userId: string, restaurantId?: string): Promise<PartnerRestaurantDto[]> {
+    let query = this.db.selectFrom('restaurants as r')
       .innerJoin('restaurant_members as m', 'm.restaurant_id', 'r.id')
-      .selectAll('r')
-      .select('m.role as member_role')
-      .where('r.id', '=', restaurantId)
-      .where('m.user_id', '=', userId)
-      .executeTakeFirst();
-    if (!r) throw AppError.notFound('Restaurant');
-    const hours = await this.db
-      .selectFrom('restaurant_hours')
-      .selectAll()
-      .where('restaurant_id', '=', restaurantId)
-      .orderBy('day_of_week')
-      .orderBy('opens_at')
-      .execute();
-    return {
+      .selectAll('r').select('m.role as member_role').where('m.user_id', '=', userId);
+    if (restaurantId) query = query.where('r.id', '=', restaurantId);
+    const outlets = await query.orderBy('m.created_at').orderBy('r.id').execute();
+    if (!outlets.length) return [];
+    const hours = await this.db.selectFrom('restaurant_hours').selectAll()
+      .where('restaurant_id', 'in', outlets.map((r) => r.id))
+      .orderBy('day_of_week').orderBy('opens_at').execute();
+    const byOutlet = new Map<string, typeof hours>();
+    for (const row of hours) {
+      const entries = byOutlet.get(row.restaurant_id) ?? [];
+      entries.push(row);
+      byOutlet.set(row.restaurant_id, entries);
+    }
+
+    return outlets.map((r) => {
+      const owner = r.member_role === 'owner';
+      return {
       id: r.id,
       name: r.name,
       description: r.description,
@@ -294,30 +298,31 @@ export class PartnerRestaurantService {
       deliveryRadiusM: r.delivery_radius_m,
       commissionBps: r.commission_bps,
       memberRole: r.member_role,
-      ownerName: r.owner_name,
-      ownerPhone: r.owner_phone,
-      ownerEmail: r.owner_email,
-      fssaiLicense: r.fssai_license,
-      fssaiExpiryDate: r.fssai_expiry_date ? new Date(r.fssai_expiry_date).toISOString().slice(0, 10) : null,
-      fssaiDocumentPath: r.fssai_document_path,
-      panNumber: r.pan_number,
-      panDocumentPath: r.pan_document_path,
-      gstin: r.gstin,
-      gstDocumentPath: r.gst_document_path,
-      legalEntityName: r.legal_entity_name,
-      bankAccountNumber: r.bank_account_number ? `••••${r.bank_account_number.slice(-4)}` : null,
-      bankIfsc: r.bank_ifsc,
-      bankBeneficiaryName: r.bank_beneficiary_name,
-      bankName: r.bank_name,
-      bankChequeDocumentPath: r.bank_cheque_document_path,
-      rejectionReason: r.rejection_reason,
+      ownerName: owner ? r.owner_name : null,
+      ownerPhone: owner ? r.owner_phone : null,
+      ownerEmail: owner ? r.owner_email : null,
+      fssaiLicense: owner ? r.fssai_license : null,
+      fssaiExpiryDate: owner ? r.fssai_expiry_date ? new Date(r.fssai_expiry_date).toISOString().slice(0, 10) : null : null,
+      fssaiDocumentPath: owner ? r.fssai_document_path : null,
+      panNumber: owner ? r.pan_number : null,
+      panDocumentPath: owner ? r.pan_document_path : null,
+      gstin: owner ? r.gstin : null,
+      gstDocumentPath: owner ? r.gst_document_path : null,
+      legalEntityName: owner ? r.legal_entity_name : null,
+      bankAccountNumber: owner ? r.bank_account_number ? `••••${r.bank_account_number.slice(-4)}` : null : null,
+      bankIfsc: owner ? r.bank_ifsc : null,
+      bankBeneficiaryName: owner ? r.bank_beneficiary_name : null,
+      bankName: owner ? r.bank_name : null,
+      bankChequeDocumentPath: owner ? r.bank_cheque_document_path : null,
+      rejectionReason: owner ? r.rejection_reason : null,
       verifiedAt: r.verified_at ? r.verified_at.toISOString() : null,
-      hours: hours.map((h) => ({
+      hours: (byOutlet.get(r.id) ?? []).map((h) => ({
         dayOfWeek: h.day_of_week,
         opensAt: h.opens_at.slice(0, 5),
         closesAt: h.closes_at.slice(0, 5),
       })),
     };
+    });
   }
 
   async update(userId: string, restaurantId: string, input: UpdateRestaurantDto) {

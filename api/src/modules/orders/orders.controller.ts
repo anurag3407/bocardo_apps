@@ -66,6 +66,7 @@ export class OrdersController {
   }
 
   @Post(':id/payment-session')
+  @RateLimit(12, 60)
   @ZodResponse({ type: PaymentSessionDto, status: 200 })
   paymentSession(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.orders.paymentSession(user.id, id);

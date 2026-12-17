@@ -106,6 +106,10 @@ export class AdminAnalyticsService {
     const delivered = sql.raw(`o.status = 'DELIVERED'`);
     const onTime = sql.raw(`o.delivered_at <= o.estimated_delivery_at`);
 
+    // PostgreSQL greatest(0, NULL) returns zero. Do not let unfinished orders
+    // bias pickup times towards zero.
+    const pickupWait = sql`case when o.picked_up_at is not null and o.ready_at is not null
+      then greatest(0, extract(epoch from (o.picked_up_at - o.ready_at)) / 60) end`;
     const [stages, daily, offers, byActor, byStage, zones, distance] = await Promise.all([
       sql<Record<string, number | null>>`
         select
@@ -118,8 +122,8 @@ export class AdminAnalyticsService {
           ${p(0.9, span('placed_at', 'accepted_at'))} as accept_p90,
           ${p(0.5, span('accepted_at', 'ready_at'))} as prep_p50,
           ${p(0.9, span('accepted_at', 'ready_at'))} as prep_p90,
-          ${p(0.5, sql.raw(`greatest(0, extract(epoch from (o.picked_up_at - o.ready_at)) / 60)`))} as wait_p50,
-          ${p(0.9, sql.raw(`greatest(0, extract(epoch from (o.picked_up_at - o.ready_at)) / 60)`))} as wait_p90,
+          ${p(0.5, pickupWait)} as wait_p50,
+          ${p(0.9, pickupWait)} as wait_p90,
           ${p(0.5, span('picked_up_at', 'delivered_at'))} as ride_p50,
           ${p(0.9, span('picked_up_at', 'delivered_at'))} as ride_p90,
           ${p(0.5, span('placed_at', 'delivered_at'))} as total_p50,
@@ -128,7 +132,7 @@ export class AdminAnalyticsService {
           count(*) filter (where ${delivered} and ${onTime}) as on_time,
           percentile_cont(0.9) within group (order by extract(epoch from (o.delivered_at - o.estimated_delivery_at)) / 60)
             filter (where ${delivered} and o.delivered_at > o.estimated_delivery_at) as late_p90,
-          count(*) filter (where o.ready_at is not null and o.prep_minutes is not null) as prep_known,
+          count(*) filter (where o.ready_at is not null and o.accepted_at is not null and o.prep_minutes is not null) as prep_known,
           count(*) filter (where o.ready_at is not null and o.prep_minutes is not null
             and o.ready_at - o.accepted_at > make_interval(mins => o.prep_minutes)) as prep_over,
           count(*) filter (where o.dispatch_status = 'FAILED') as dispatch_failed
@@ -328,7 +332,7 @@ export class AdminAnalyticsService {
         title: `${pct(r.sla.onTimeRate)} of deliveries arrived on time`,
         detail:
           r.sla.lateP90Minutes !== null
-            ? `Late orders run up to ${r.sla.lateP90Minutes} min past the promised time (p90).`
+            ? `9 in 10 late deliveries arrived within ${r.sla.lateP90Minutes} min of the promised time.`
             : 'Measured against the ETA shown at checkout.',
         href: null,
       });
@@ -469,8 +473,8 @@ export class AdminAnalyticsService {
           select o.restaurant_id as id, coalesce(sum(l.amount_paise), 0) as revenue
           from public.ledger_entries l
           join public.orders o on o.id = l.order_id
-          where l.account_type = 'platform' and l.created_at >= ${w.start} and l.created_at < ${w.end}
-            ${w.city ? sql`and o.city_id = ${w.city}` : sql``}
+          where ${scope} and o.status = 'DELIVERED'
+            and l.account_type = 'platform' and l.entry_type = 'platform_revenue'
           group by 1
         `.execute(this.db),
       sql<{
@@ -506,9 +510,9 @@ export class AdminAnalyticsService {
       sql<{ id: string; earnings: number }>`
           select l.account_id as id, coalesce(sum(l.amount_paise), 0) as earnings
           from public.ledger_entries l
-          left join public.orders o on o.id = l.order_id
-          where l.account_type = 'rider' and l.created_at >= ${w.start} and l.created_at < ${w.end}
-            ${w.city ? sql`and o.city_id = ${w.city}` : sql``}
+          join public.orders o on o.id = l.order_id
+          where ${scope} and o.status = 'DELIVERED'
+            and l.account_type = 'rider' and l.entry_type = 'rider_earning'
           group by 1
         `.execute(this.db),
       sql<{ id: string; avg: number; n: number }>`
@@ -652,7 +656,7 @@ export class AdminAnalyticsService {
     if (top && total >= 30 && top.orders / total >= 0.25) {
       out.push({
         tone: 'warning',
-        title: `${top.name} brings ${pct(top.orders / total)} of all orders`,
+        title: `${top.name} brings ${pct(top.orders / total)} of orders among the listed restaurants`,
         detail: 'High dependence on one restaurant: an outage there hits the whole network.',
         href: null,
       });

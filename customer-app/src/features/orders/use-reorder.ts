@@ -1,11 +1,13 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import { errorMessage } from '@/core/api/api-error';
 import { catalogDetail, getCatalogDetailQueryKey } from '@/core/api/generated/catalog/catalog';
 import { getOrdersDetailQueryKey, ordersDetail } from '@/core/api/generated/orders/orders';
 import type { Addon, CustomerOrder, MenuItem, OrderLine, RestaurantDetailDto, Variant } from '@/core/api/generated/model';
+import { usePreferences } from '@/core/preferences/preferences-store';
+import { canIncrease, lineKey } from '@/features/cart/checkout-policy';
 import { track } from '@/core/telemetry';
 import { useCart, type CartLine } from '@/features/cart/cart-store';
 import { useDeliveryLocation } from '@/features/location/delivery-location-store';
@@ -25,7 +27,7 @@ function resolveLine(
   byName: Map<string, MenuItem>,
 ): ReorderCartEntry | null {
   const item = (line.menuItemId ? byId.get(line.menuItemId) : undefined) ?? byName.get(line.name.trim().toLowerCase());
-  if (!item || !item.isActive || !item.inStock) return null;
+  if (!item || !item.isActive || !item.inStock || (line.variantName && !item.variants.length)) return null;
 
   let variant: Variant | null = null;
   if (item.variants.length) {
@@ -45,7 +47,8 @@ function resolveLine(
   const matchedAddons: Addon[] = [];
   for (const prev of line.addons) {
     const found = addonById.get(prev.id) ?? addonByName.get(prev.name.trim().toLowerCase());
-    if (found && found.inStock) matchedAddons.push(found);
+    if (!found || !found.inStock) return null;
+    matchedAddons.push(found);
   }
 
   const chosenIds = new Set(matchedAddons.map((a) => a.id));
@@ -55,7 +58,7 @@ function resolveLine(
   });
   if (groupInvalid) return null;
 
-  const quantity = item.maxPerOrder > 0 ? Math.min(line.quantity, item.maxPerOrder) : line.quantity;
+  const quantity = line.quantity;
   if (quantity <= 0) return null;
 
   const unitPricePaise = (variant?.pricePaise ?? item.pricePaise) + matchedAddons.reduce((sum, a) => sum + a.pricePaise, 0);
@@ -63,7 +66,8 @@ function resolveLine(
     line: {
       menuItemId: item.id,
       name: item.name,
-      isVeg: item.isVeg,
+      maxPerOrder: item.maxPerOrder,
+      isVeg: item.isVeg && matchedAddons.every((a) => a.isVeg),
       variantId: variant?.id ?? null,
       variantName: variant?.name ?? null,
       addonIds: matchedAddons.map((a) => a.id),
@@ -92,10 +96,12 @@ function confirmReplaceCart(currentRestaurant: string | null, nextRestaurant: st
 export function useReorder() {
   const qc = useQueryClient();
   const location = useDeliveryLocation((s) => s.location);
+  const pending = useRef(false);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const runReorder = async (input: { orderId: string; order?: CustomerOrder }) => {
-    if (busyId) return;
+    if (pending.current) return;
+    pending.current = true;
     setBusyId(input.orderId);
     try {
       const order =
@@ -133,10 +139,19 @@ export function useReorder() {
 
       const matched: ReorderCartEntry[] = [];
       const skipped: string[] = [];
+      const quantities: CartLine[] = [];
+      const vegMode = usePreferences.getState().vegMode;
       for (const line of order.items) {
         const entry = resolveLine(line, byId, byName);
-        if (entry) matched.push(entry);
-        else skipped.push(line.name);
+        if (!entry || (vegMode && !entry.line.isVeg) || !canIncrease(quantities, entry.line, entry.quantity)) {
+          skipped.push(line.name);
+          continue;
+        }
+        matched.push(entry);
+        const key = lineKey(entry.line);
+        const previous = quantities.find((l) => l.key === key);
+        if (previous) previous.quantity += entry.quantity;
+        else quantities.push({ ...entry.line, key, quantity: entry.quantity });
       }
 
       if (!matched.length) {
@@ -152,7 +167,7 @@ export function useReorder() {
       }
 
       const cart = useCart.getState();
-      if (cart.restaurantId && cart.restaurantId !== restaurant.id && cart.lines.length > 0) {
+      if (cart.lines.length > 0) {
         const confirmed = await confirmReplaceCart(cart.restaurantName, restaurant.name);
         if (!confirmed) return;
       }
@@ -181,6 +196,7 @@ export function useReorder() {
     } catch (err) {
       Alert.alert('Could not reorder', errorMessage(err));
     } finally {
+      pending.current = false;
       setBusyId(null);
     }
   };

@@ -1,122 +1,152 @@
 import * as Sentry from '@sentry/react-native';
 import Constants from 'expo-constants';
-import Storage from 'expo-sqlite/kv-store';
-import PostHog from 'posthog-react-native';
+import PostHog, { PostHogPersistedProperty } from 'posthog-react-native';
 import { env } from '@/core/config/env';
 import { analyticsAllowed, useConsent } from './consent-store';
-
-/**
- * One telemetry entry point for the app.
- *  - Sentry: crash + error reporting, always on but anonymous; the account id is attached only
- *    with analytics consent. No bodies, no screenshots, no view hierarchy (PII lives there).
- *  - PostHog: product analytics, created only after the person opts in, torn down on opt-out.
- * Every function is a no-op when its key is missing (local dev, forks).
- */
+import { safeEvent } from './safe-event';
+import { analyticsPayload, usageProperties } from './usage';
 
 const appVersion = Constants.expoConfig?.version ?? '0.0.0';
+let started = false;
+let sentryReady = false;
+let identityReady = false;
 let posthog: PostHog | null = null;
 let currentUserId: string | null = null;
-let superProps: Record<string, string | number | boolean | null> = {};
+let superProps: ReturnType<typeof usageProperties> = {};
+
+// Optional diagnostics must never block authentication, order placement or delivery.
+function optional(action: () => unknown) {
+  try {
+    void Promise.resolve(action()).catch(() => undefined);
+  } catch {
+    // No fallback logging: provider errors may themselves contain private data.
+  }
+}
+
+const allowed = () =>
+  identityReady && analyticsAllowed() && useConsent.getState().owner === currentUserId;
 
 export function initTelemetry() {
-  if (env.sentryDsn) {
+  if (started) return;
+  started = true;
+  if (env.sentryDsn.trim()) optional(() => {
     Sentry.init({
-      dsn: env.sentryDsn,
+      dsn: env.sentryDsn.trim(),
       environment: __DEV__ ? 'development' : 'production',
-      release: `bocardo-${env.app}@${appVersion}`,
+      release: 'bocardo-' + env.app + '@' + appVersion,
       sendDefaultPii: false,
       attachScreenshot: false,
       attachViewHierarchy: false,
       reportAccessibilityIdentifier: false,
-      tracesSampleRate: __DEV__ ? 1 : 0.1,
+      enableAutoBreadcrumbTracking: false,
+      enableCaptureFailedRequests: false,
+      tracesSampleRate: __DEV__ ? 1 : 0.05,
       enableAutoSessionTracking: true,
       integrations: [Sentry.expoRouterIntegration()],
       initialScope: { tags: { app: env.app } },
-      beforeBreadcrumb(crumb) {
-        // console breadcrumbs can carry OTPs and phone numbers from debug logs
-        if (crumb.category === 'console') return null;
-        if (crumb.data?.url) crumb.data.url = String(crumb.data.url).split('?')[0];
-        return crumb;
-      },
+      beforeBreadcrumb: () => null,
+      beforeSend: (event) => safeEvent(event, allowed() ? currentUserId : null),
+      beforeSendTransaction: (event) => safeEvent(event),
     });
-  }
-  applyConsent();
+    sentryReady = true;
+  });
+  // Wait for the restored session before considering a persisted opt-in.
   useConsent.subscribe((s, prev) => {
     if (s.analytics !== prev.analytics || s.version !== prev.version) applyConsent();
   });
 }
 
-/** Start or stop PostHog to match the stored consent. */
-function applyConsent() {
-  if (analyticsAllowed()) {
-    if (!posthog && env.posthogKey) {
-      posthog = new PostHog(env.posthogKey, {
-        host: env.posthogHost,
-        captureAppLifecycleEvents: true,
-        persistence: 'file',
-        customStorage: {
-          getItem: (k) => Storage.getItemSync(k),
-          setItem: (k, v) => Storage.setItemSync(k, v),
-          removeItem: (k) => void Storage.removeItemSync(k),
-        },
-        flushAt: 20,
-        flushInterval: 30_000,
-        enableSessionReplay: false,
-        personProfiles: 'identified_only',
-        errorTracking: { autocapture: { uncaughtExceptions: false, unhandledRejections: false, console: [] } },
-      });
-      void posthog.register({ app: env.app, ...superProps });
-    } else {
-      void posthog?.optIn();
-    }
-    if (currentUserId) {
-      posthog?.identify(currentUserId, { app: env.app });
-      Sentry.setUser({ id: currentUserId });
-    }
-  } else {
-    if (posthog) {
-      void posthog.optOut();
-      posthog.reset();
-    }
-    Sentry.setUser(null);
+function forgetIdentity() {
+  superProps = {};
+  const client = posthog;
+  if (client) {
+    // PostHog reset retains unsent events and resets opt-out to its default.
+    // Empty the queue and opt OUT last, keeping one inert SDK instance.
+    optional(() => client.setPersistedProperty(PostHogPersistedProperty.Queue, []));
+    optional(() => client.reset());
+    optional(() => client.optOut());
   }
+  if (sentryReady) optional(() => Sentry.setUser(null));
 }
 
-/** After sign-in (or on launch with a session). Ids only: never phone numbers or names. */
-export function identifyUser(userId: string, properties: Record<string, string | number | boolean | null> = {}) {
+function applyConsent() {
+  if (!allowed()) {
+    forgetIdentity();
+    return;
+  }
+  if (sentryReady) optional(() => Sentry.setUser(currentUserId ? { id: currentUserId } : null));
+  if (!env.posthogKey.trim()) return;
+  optional(() => {
+    if (!posthog) {
+      posthog = new PostHog(env.posthogKey.trim(), {
+        host: env.posthogHost,
+        // Don't resume an old account's file-backed analytics queue on a shared phone.
+        persistence: 'memory',
+        captureAppLifecycleEvents: false,
+        disableGeoip: true,
+        disableRemoteFeatureFlags: true,
+        disableSurveys: true,
+        enableSessionReplay: false,
+        personProfiles: 'identified_only',
+        errorTracking: { autocapture: false, exceptionSteps: { enabled: false } },
+        flushAt: 20,
+        flushInterval: 30_000,
+        maxQueueSize: 100,
+        before_send: (event) => {
+          if (!allowed()) return null;
+          return {
+            ...event,
+            properties: analyticsPayload(event.properties ?? {}, env.app),
+            $set: event.$set ? { app: env.app } : undefined,
+            $set_once: undefined,
+          };
+        },
+      });
+    } else {
+      optional(() => posthog?.optIn());
+    }
+    if (currentUserId) posthog.identify(currentUserId, { app: env.app });
+  });
+}
+
+export function identifyUser(userId: string) {
+  if (identityReady && userId === currentUserId) return;
+  if (currentUserId) forgetIdentity();
   currentUserId = userId;
-  if (!analyticsAllowed()) return;
-  posthog?.identify(userId, { app: env.app, ...properties });
-  Sentry.setUser({ id: userId });
+  identityReady = true;
+  useConsent.getState().bindOwner(userId);
+  applyConsent();
 }
 
 export function resetUser() {
+  if (identityReady && currentUserId === null) return;
   currentUserId = null;
-  posthog?.reset();
-  Sentry.setUser(null);
+  identityReady = true;
+  useConsent.getState().bindOwner(null);
+  applyConsent();
 }
 
-/** Properties sent with every event (city, veg mode…). Low-cardinality values only. */
 export function setSuperProperties(props: Record<string, string | number | boolean | null>) {
-  superProps = { ...superProps, ...props };
-  void posthog?.register(props);
-  for (const [k, v] of Object.entries(props)) Sentry.setTag(k, v === null ? 'none' : String(v));
+  if (allowed()) superProps = { ...superProps, ...usageProperties(props) };
 }
 
-/** Product event: snake_case, past tense (`item_added_to_cart`). */
 export function track(event: string, properties?: Record<string, unknown>) {
-  if (!posthog || !analyticsAllowed()) return;
-  posthog.capture(event, properties as never);
+  if (!posthog || !allowed() || !/^[a-z_]{1,64}$/.test(event)) return;
+  optional(() => posthog?.capture(event, { ...superProps, ...usageProperties(properties) }));
 }
 
-export function trackScreen(name: string, properties?: Record<string, unknown>) {
-  if (!posthog || !analyticsAllowed()) return;
-  void posthog.screen(name, properties as never);
+export function trackScreen(name: string) {
+  // SDK auto-routing is optional. The explicit file-route tag works on Expo
+  // versions without the internal router store and never includes route params.
+  if (sentryReady) optional(() => Sentry.setTag('route', name));
+  if (!posthog || !allowed()) return;
+  optional(() => posthog?.screen(name));
 }
 
-/** Handled errors worth knowing about (payment SDK failures, etc.). */
 export function reportError(error: unknown, context?: Record<string, unknown>) {
-  Sentry.captureException(error, context ? { extra: context } : undefined);
+  if (!sentryReady) return;
+  const stage = context?.where === 'razorpay_checkout' ? 'razorpay_checkout' : 'handled';
+  optional(() => Sentry.captureException(error, { tags: { stage } }));
 }
 
 export { Sentry };

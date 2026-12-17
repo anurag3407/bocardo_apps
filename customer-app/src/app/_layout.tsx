@@ -5,7 +5,7 @@ import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
-import { useColorMode, useTheme } from '@/ui';
+import { BrandProvider, useColorMode, useTheme } from '@/ui';
 import { startSessionSync, useSession } from '@/core/auth/session-store';
 import { queryClient } from '@/core/query/query-client';
 import { AppIconSyncEffect } from '@/core/app-icon/use-app-icon';
@@ -32,6 +32,7 @@ function RootLayout() {
   const signedIn = status === 'signedIn';
 
   return (
+    <BrandProvider>
     <QueryClientProvider client={queryClient}>
       <AppIconSyncEffect />
       <TelemetryEffects />
@@ -66,6 +67,7 @@ function RootLayout() {
         <ConsentSheet />
       </ThemeProvider>
     </QueryClientProvider>
+    </BrandProvider>
   );
 }
 

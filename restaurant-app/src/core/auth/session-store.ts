@@ -4,6 +4,7 @@ import { create } from 'zustand';
 import { readPersistedSession } from '../storage/kv';
 import { isSessionExpiringSoon, rolesFromToken, type AppRole } from './auth-policy';
 import { supabase } from './supabase';
+import { queryClient } from '../query/query-client';
 
 export { rolesFromToken, type AppRole };
 
@@ -14,6 +15,14 @@ interface SessionState {
 }
 
 export const useSession = create<SessionState>(() => ({ status: 'loading', session: null, roles: [] }));
+
+// The provider survives forced sign-out, refresh-token expiry and account switches.
+useSession.subscribe((next, previous) => {
+  const owner = previous.session?.user?.id;
+  if (owner && owner !== next.session?.user?.id) {
+    queryClient.clear();
+  }
+});
 
 const BOOT_GRACE_MS = 2_500;
 const RECOVERY_BACKOFF_MS = [10_000, 62_000, 120_000] as const;

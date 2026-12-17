@@ -7,7 +7,8 @@ export const env = {
   googleMapsKey: process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ?? '',
   /** PostHog project key (phc_…). Analytics stay off without it. */
   posthogKey: process.env.NEXT_PUBLIC_POSTHOG_KEY ?? '',
+  posthogHost: process.env.NEXT_PUBLIC_POSTHOG_HOST || 'https://us.i.posthog.com',
   /** PostHog app host for toolbar links: https://us.posthog.com or https://eu.posthog.com. */
-  posthogUiHost: (process.env.NEXT_PUBLIC_POSTHOG_HOST ?? 'https://us.i.posthog.com').replace('.i.posthog.com', '.posthog.com'),
+  posthogUiHost: (process.env.NEXT_PUBLIC_POSTHOG_HOST || 'https://us.i.posthog.com').replace('.i.posthog.com', '.posthog.com'),
   sentryDsn: process.env.NEXT_PUBLIC_SENTRY_DSN ?? '',
 };

@@ -1,3 +1,4 @@
+import { AccountPrivacy } from '@/features/shell/AccountPrivacy';
 import { useEffect, useState } from 'react';
 import { Alert, StyleSheet, TouchableOpacity, View } from 'react-native';
 import { errorMessage } from '@/core/api/api-error';
@@ -958,6 +959,7 @@ export function ApplyScreen() {
         icon="log-out-outline"
         onPress={() => void signOut()}
       />
+      <AccountPrivacy blocked={saving || !!uploadingDoc ? 'Wait for your application to finish saving.' : undefined} />
     </Screen>
   );
 }

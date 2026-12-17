@@ -19,6 +19,7 @@ const prodBase = {
   TURN_URLS: 'turn:turn.example.com:3478?transport=udp',
   TURN_SECRET: 'turn-secret',
   OTP_HUMAN_CHECK: 'required',
+  FIREBASE_SERVICE_ACCOUNT_PATH: '/run/secrets/firebase.json',
   SUPABASE_SEND_SMS_HOOK_SECRET: 'v1,whsec_test',
   SMS_PROVIDER: 'msg91',
   MSG91_AUTH_KEY: 'msg91-key',
@@ -34,6 +35,11 @@ describe('loadEnv', () => {
 
   it('accepts in-app calling without any telephony provider in strict production', () => {
     expect(loadEnv(prodBase).TELEPHONY_PROVIDER).toBe('none');
+  });
+
+  it('requires configured Firebase and a TLS Supabase origin in strict production', () => {
+    expect(() => loadEnv({ ...prodBase, FIREBASE_SERVICE_ACCOUNT_PATH: '' })).toThrow(/FIREBASE_SERVICE_ACCOUNT/);
+    expect(() => loadEnv({ ...prodBase, SUPABASE_URL: 'http://example.invalid' })).toThrow(/SUPABASE_URL/);
   });
 
   it('requires a TURN relay in strict production', () => {

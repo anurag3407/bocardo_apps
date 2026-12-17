@@ -1,4 +1,4 @@
-import { Global, Inject, Module, OnModuleDestroy } from '@nestjs/common';
+import { Global, Inject, Logger, Module, OnModuleDestroy } from '@nestjs/common';
 import { Kysely, PostgresDialect } from 'kysely';
 import { Pool, types } from 'pg';
 import { ENV, type Env } from '../../config/env';
@@ -19,7 +19,12 @@ types.setTypeParser(20, (v) => Number(v));
           connectionString: env.DATABASE_URL,
           max: env.DATABASE_POOL_MAX,
           idleTimeoutMillis: 30_000,
+          // Bound both connection setup and queue time during saturation.
+          connectionTimeoutMillis: 5_000,
         });
+        const logger = new Logger('DatabasePool');
+        // pg emits idle connection failures through the pool's error event.
+        pool.on('error', () => logger.error('Idle database connection lost'));
         pool.on('connect', (client) => {
           client.query('SET search_path TO public, extensions;').catch(() => {});
         });

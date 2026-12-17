@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from 'react';
+import { Platform } from 'react-native';
 import { useAppConfig } from '../app-config/use-app-config';
 import {
   APP_ICONS,
@@ -19,6 +20,8 @@ export function useActiveAppIcon() {
         setActiveIcon(icon);
         setLoading(false);
       }
+    }).catch(() => {
+      if (mounted) setLoading(false);
     });
     return () => {
       mounted = false;
@@ -28,12 +31,15 @@ export function useActiveAppIcon() {
   const changeIcon = useCallback(
     async (iconId: AppIconId | null) => {
       setLoading(true);
-      const success = await setAppIcon(iconId);
-      if (success) {
-        setActiveIcon(iconId ?? 'default');
+      try {
+        const success = await setAppIcon(iconId);
+        if (success) setActiveIcon(iconId ?? 'default');
+        return success;
+      } catch {
+        return false;
+      } finally {
+        setLoading(false);
       }
-      setLoading(false);
-      return success;
     },
     []
   );
@@ -47,14 +53,14 @@ export function useActiveAppIcon() {
 }
 
 /**
- * Headless effect that silently synchronizes the app icon with backend campaign settings.
+ * Campaigns are Android-only. On iOS changing the icon is a user action in Settings.
  */
 export function AppIconSyncEffect() {
   const { data } = useAppConfig();
 
   useEffect(() => {
-    if (data?.campaignIcon !== undefined) {
-      void syncCampaignAppIcon(data.campaignIcon);
+    if (Platform.OS === 'android' && typeof data?.campaignIcon === 'string') {
+      void syncCampaignAppIcon(data.campaignIcon).catch(() => undefined);
     }
   }, [data?.campaignIcon]);
 

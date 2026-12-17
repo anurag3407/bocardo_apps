@@ -18,25 +18,23 @@ export interface ButtonProps extends Omit<PressableProps, 'style'> {
 
 export function Button({ title, kind = 'primary', loading, disabled, size = 'md', icon, trailing, style, ...rest }: ButtonProps) {
   const t = useTheme();
-  const bg = { primary: t.brand, secondary: t.brandSoft, outline: 'transparent', ghost: 'transparent', danger: t.danger, dark: t.ink }[kind];
-  const fg = { primary: t.textInverse, secondary: t.brandText, outline: t.brandText, ghost: t.brandText, danger: t.textInverse, dark: t.textInverse }[kind];
+  const bg = { primary: t.sky, secondary: t.brandSoft, outline: 'transparent', ghost: 'transparent', danger: t.danger, dark: t.ink }[kind];
+  const fg = { primary: t.ink, secondary: t.brandText, outline: t.brandText, ghost: t.brandText, danger: t.textInverse, dark: t.textInverse }[kind];
   const inactive = disabled || loading;
-  const height = { sm: 36, md: 48, lg: 56 }[size];
+  const height = { sm: 44, md: 50, lg: 56 }[size];
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={title}
+      accessibilityLabel={trailing ? title + ', ' + trailing : title}
       accessibilityState={{ disabled: !!inactive, busy: !!loading }}
       disabled={inactive}
-      // the small variant is 36pt tall; the slop brings the touch target to 44pt
-      hitSlop={size === 'sm' ? { top: 4, bottom: 4 } : undefined}
       style={({ pressed }) => [
         styles.base,
-        { backgroundColor: bg, minHeight: height, paddingHorizontal: size === 'sm' ? spacing.md : spacing.lg, borderRadius: size === 'sm' ? radius.sm : radius.md },
+        { backgroundColor: bg, minHeight: height, paddingHorizontal: size === 'sm' ? spacing.md : spacing.lg, borderRadius: size === 'sm' ? radius.md : radius.lg },
         kind === 'outline' && { borderWidth: 1.5, borderColor: t.brand },
-        { opacity: inactive ? 0.45 : pressed ? 0.82 : 1, transform: [{ scale: pressed && !inactive ? 0.985 : 1 }] },
-        trailing ? styles.split : null,
+        { opacity: inactive ? 0.55 : pressed ? 0.8 : 1 },
+        trailing && !loading ? styles.split : null,
         style,
       ]}
       {...rest}>
@@ -46,13 +44,13 @@ export function Button({ title, kind = 'primary', loading, disabled, size = 'md'
         <>
           <View style={styles.content}>
             {icon ? <Icon name={icon} size={size === 'sm' ? 16 : 18} color={fg} /> : null}
-            <Text variant="label" color={fg} style={[size !== 'sm' && { fontSize: 15 }, size === 'lg' && { fontSize: 16, fontWeight: '700' }]} numberOfLines={1}>
+            <Text variant="label" color={fg} style={[size !== 'sm' && { fontSize: 15, lineHeight: 21 }, size === 'lg' && { fontSize: 17, lineHeight: 22, fontWeight: '700' }, { flexShrink: 1, textAlign: 'center' }]}>
               {title}
             </Text>
           </View>
           {trailing ? (
             <View style={styles.content}>
-              <Text variant="label" color={fg} style={{ fontSize: 16, fontWeight: '800' }}>{trailing}</Text>
+              <Text variant="label" color={fg} style={{ fontSize: 16, lineHeight: 22, fontWeight: '800', flexShrink: 1 }}>{trailing}</Text>
               <Icon name="chevron-forward" size={18} color={fg} />
             </View>
           ) : null}
@@ -63,7 +61,7 @@ export function Button({ title, kind = 'primary', loading, disabled, size = 'md'
 }
 
 const styles = StyleSheet.create({
-  base: { alignItems: 'center', justifyContent: 'center', flexDirection: 'row' },
+  base: { paddingVertical: spacing.sm, gap: spacing.sm, alignItems: 'center', justifyContent: 'center', flexDirection: 'row' },
   split: { justifyContent: 'space-between' },
-  content: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  content: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
 });

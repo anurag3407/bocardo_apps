@@ -1,7 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { sql } from 'kysely';
-import { forgetAdminRole } from '../../common/auth/auth.guard';
 import { AppError } from '../../common/errors/app-error';
 import { ENV, type Env } from '../../config/env';
 import { iso } from '../../common/http/schemas';
@@ -347,7 +346,6 @@ export class AdminAccountsService {
         after: { reason },
       });
     });
-    forgetAdminRole(userId);
   }
 
   /** super_admin only: grant/revoke admin access by email or phone. */
@@ -439,7 +437,6 @@ export class AdminAccountsService {
         after: { adminRole: input.adminRole },
       });
     });
-    forgetAdminRole(profile.id);
     return { userId: profile.id, adminRole: input.adminRole };
   }
 

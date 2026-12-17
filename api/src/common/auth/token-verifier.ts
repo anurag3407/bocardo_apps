@@ -32,8 +32,10 @@ export class TokenVerifier {
     const { payload } = await jwtVerify<SupabaseClaims>(token, this.key as never, {
       issuer: this.issuer,
       audience: 'authenticated',
+      requiredClaims: ['exp', 'sub'],
     });
-    if (!payload.sub) throw new Error('token has no subject');
+    if (!payload.sub || payload.role !== 'authenticated') throw new Error('Invalid user session');
+    if (payload.app_roles && !Array.isArray(payload.app_roles)) throw new Error('Invalid roles');
     return {
       id: payload.sub,
       roles: payload.app_roles?.length ? payload.app_roles : ['customer'],

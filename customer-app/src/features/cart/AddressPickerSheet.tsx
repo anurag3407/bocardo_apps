@@ -26,7 +26,7 @@ export function AddressPickerSheet({ visible, addresses, selectedId, onSelect, o
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Dismiss address picker" />
         <SafeAreaView edges={['bottom']} style={[styles.sheet, { backgroundColor: t.background }]}>
           <Row justify="space-between">
-            <Text variant="title" style={{ fontSize: 19 }}>Choose delivery address</Text>
+            <Text variant="title" style={{ fontSize: 19, flex: 1 }}>Choose delivery address</Text>
             <IconButton name="close" label="Close address picker" onPress={onClose} size={34} />
           </Row>
 
@@ -59,8 +59,8 @@ export function AddressPickerSheet({ visible, addresses, selectedId, onSelect, o
                     color={selected ? t.brandText : t.textMuted}
                   />
                   <View style={{ flex: 1, gap: 2 }}>
-                    <Row gap={spacing.xs}>
-                      <Text variant="subheading">{addressDisplayLabel(a)}</Text>
+                    <Row gap={spacing.xs} style={{ flexWrap: 'wrap' }}>
+                      <Text variant="subheading" numberOfLines={2} style={{ flexShrink: 1 }}>{addressDisplayLabel(a)}</Text>
                       {a.isDefault ? <Badge label="Default" tone="brand" /> : null}
                       {!a.serviceable ? <Badge label="Outside zone" tone="danger" /> : null}
                     </Row>
@@ -91,6 +91,6 @@ export function AddressPickerSheet({ visible, addresses, selectedId, onSelect, o
 
 const styles = StyleSheet.create({
   backdrop: { flex: 1, justifyContent: 'flex-end' },
-  sheet: { borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: spacing.lg, gap: spacing.lg },
+  sheet: { maxHeight: '90%', width: '100%', maxWidth: 680, alignSelf: 'center', borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: spacing.lg, gap: spacing.lg },
   choice: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, borderWidth: 1.5, borderRadius: radius.md, padding: spacing.md },
 });

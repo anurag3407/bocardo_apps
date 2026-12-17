@@ -47,22 +47,23 @@ interface NavItem {
 
 const NAV: { group: string; items: NavItem[] }[] = [
   {
-    group: 'Insights',
+    group: 'Business',
     items: [
       { href: '/', label: 'Overview', icon: ChartPie, permission: 'dashboard.view' },
       {
         href: '/analytics',
-        label: 'Analytics',
+        label: 'Reports',
         icon: ChartLine,
         permission: 'analytics.view',
         children: [
-          { href: '/analytics', label: 'Growth & revenue' },
+          { href: '/analytics', label: 'Sales & growth' },
+          { href: '/analytics/costs', label: 'Costs & refunds' },
           { href: '/analytics/operations', label: 'Operations' },
           { href: '/analytics/partners', label: 'Partners' },
           { href: '/analytics/customers', label: 'Customers' },
         ],
       },
-      { href: '/product', label: 'Product usage', icon: MousePointerClick, permission: 'analytics.view' },
+      { href: '/product', label: 'App usage', icon: MousePointerClick, permission: 'analytics.view' },
       { href: '/health', label: 'App health', icon: Activity, permission: 'errors.view' },
     ],
   },
@@ -76,7 +77,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
         permission: 'approvals.view',
         badge: (c) => c.restaurants + c.riders,
       },
-      { href: '/live', label: 'Live ops', icon: Radar, permission: 'live.view' },
+      { href: '/live', label: 'Live map', icon: Radar, permission: 'live.view' },
       { href: '/orders', label: 'Orders', icon: ShoppingBag, permission: 'orders.view' },
     ],
   },
@@ -97,7 +98,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
     ],
   },
   {
-    group: 'Support & platform',
+    group: 'Support & settings',
     items: [
       { href: '/tickets', label: 'Support tickets', icon: LifeBuoy, permission: 'tickets.view', badge: (c) => c.tickets },
       { href: '/admins', label: 'Admins & roles', icon: KeyRound, permission: 'admins.manage' },
@@ -127,17 +128,17 @@ export function Sidebar() {
       <div className="flex items-center justify-between gap-3 px-5 py-4 md:py-6">
         <div className="text-white">
           <Logo size={34} />
-          <div className="mt-1 pl-[42px] text-[11px] font-semibold uppercase tracking-widest text-sky">Console</div>
+          <div className="mt-1 pl-[42px] text-[11px] font-semibold uppercase tracking-widest text-sky">Business desk</div>
         </div>
         <button onClick={signOut} className="rounded-lg p-2 text-sidebar-text hover:bg-white/10 md:hidden" aria-label="Sign out">
           <LogOut className="size-4" />
         </button>
       </div>
 
-      <nav className="flex gap-1 overflow-x-auto px-3 pb-3 md:flex-1 md:flex-col md:gap-5 md:overflow-y-auto md:pb-0">
+      <nav aria-label="Main menu" className="flex gap-1 overflow-x-auto px-3 pb-3 md:flex-1 md:flex-col md:gap-5 md:overflow-y-auto md:pb-0">
         {groups.map((g) => (
           <div key={g.group} className="flex gap-1 md:flex-col">
-            <div className="hidden px-3 pb-1 text-[10px] font-bold uppercase tracking-widest text-white/35 md:block">{g.group}</div>
+            <div className="hidden px-3 pb-1 text-[10px] font-bold uppercase tracking-widest text-white/70 md:block">{g.group}</div>
             {g.items.map((n) => {
               const active = n.href === '/' ? pathname === '/' : pathname.startsWith(n.href);
               const Icon = n.icon;
@@ -147,16 +148,16 @@ export function Sidebar() {
                   href={n.href}
                   aria-current={active ? 'page' : undefined}
                   className={clsx(
-                    'group flex shrink-0 items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition',
+                    'group flex min-h-10 shrink-0 items-center gap-3 whitespace-nowrap rounded-xl px-3 py-2 text-sm font-medium transition',
                     active ? 'bg-sky text-ink shadow-sm' : 'hover:bg-white/8 hover:text-white',
                   )}>
-                  <Icon className={clsx('size-[18px]', active ? 'text-ink' : 'text-white/55 group-hover:text-white')} strokeWidth={2.2} aria-hidden />
+                  <Icon className={clsx('size-[18px]', active ? 'text-ink' : 'text-white/70 group-hover:text-white')} strokeWidth={2.2} aria-hidden />
                   <span className="flex-1">{n.label}</span>
                   {badge > 0 ? (
                     <span
                       className={clsx(
                         'min-w-5 rounded-full px-1.5 py-0.5 text-center text-[11px] font-bold tabular-nums',
-                        active ? 'bg-ink text-white' : 'bg-sun text-ink',
+                        active ? 'bg-ink text-white' : 'bg-tangerine text-ink',
                       )}
                       aria-label={`${badge} pending`}>
                       {badge > 99 ? '99+' : badge}
@@ -174,7 +175,7 @@ export function Sidebar() {
                           key={c.href}
                           href={c.href}
                           aria-current={on ? 'page' : undefined}
-                          className={clsx('rounded-lg px-2.5 py-1.5 text-[13px] transition', on ? 'font-semibold text-white' : 'text-white/55 hover:text-white')}>
+                          className={clsx('rounded-lg px-2.5 py-1.5 text-[13px] transition', on ? 'font-semibold text-white' : 'text-white/70 hover:text-white')}>
                           {c.label}
                         </Link>
                       );
@@ -196,7 +197,7 @@ export function Sidebar() {
         <span className="grid size-9 shrink-0 place-items-center rounded-full bg-lime text-sm font-black uppercase text-ink">{claims?.email?.[0] ?? 'B'}</span>
         <div className="min-w-0 flex-1">
           <div className="truncate text-xs font-semibold text-white">{claims?.email}</div>
-          <div className="flex items-center gap-1 text-[11px] text-white/50">
+          <div className="flex items-center gap-1 text-[11px] text-white/70">
             <ShieldCheck className="size-3" aria-hidden />
             {role ? ROLE_LABEL[role] : '…'}
           </div>
@@ -205,7 +206,7 @@ export function Sidebar() {
           <LogOut className="size-4" />
         </button>
       </div>
-      <ConsentPreferencesLink className="mx-3 mb-3 hidden text-left text-[11px] text-white/40 hover:text-white/70 md:block" />
+      <ConsentPreferencesLink className="mx-3 mb-3 hidden text-left text-xs text-white/70 hover:text-white md:block" />
     </aside>
   );
 }

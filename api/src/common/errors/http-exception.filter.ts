@@ -35,18 +35,14 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const { status, body } = this.toBody(exception, String(request.id));
 
     if (status >= 500) {
-      this.logger.error(
-        `${request.method} ${request.url} → ${status}`,
-        (exception as Error)?.stack,
-      );
+      // Use the route template only: device tokens live in paths, searches in queries.
+      this.logger.error(`${request.method} ${request.routeOptions?.url ?? 'unknown'} → ${status} [${request.id}]`);
       // Nest's filter swallows the error before Fastify's hook sees it, so report it here.
       // A no-op when Sentry is not initialised.
       Sentry.withScope((scope) => {
-        const user = (request as FastifyRequest & { user?: { id: string; roles?: string[] } }).user;
         scope.setTag('request_id', String(request.id));
         scope.setTag('route', request.routeOptions?.url ?? 'unknown');
         scope.setTag('method', request.method);
-        if (user) scope.setUser({ id: user.id, segment: user.roles?.join(',') });
         Sentry.captureException(exception);
       });
     }

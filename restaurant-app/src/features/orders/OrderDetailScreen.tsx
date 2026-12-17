@@ -1,32 +1,24 @@
 import { Stack, useLocalSearchParams } from 'expo-router';
-import { Alert } from 'react-native';
 import { startCall } from '@/core/calls/start-call';
 import { usePartnerOrder } from '@/core/api/generated/partner/partner';
 import { useCurrentRestaurant } from '@/features/outlet/selected-restaurant';
 import { formatPaise, formatTime } from '@/lib/format';
 import { Card, Divider, ErrorState, Icon, IconButton, ListItem, Loading, Row, Screen, spacing, Text, useTheme, VegMark } from '@/ui';
-import { useOrderActions } from './use-order-actions';
+import { KitchenActions } from './KitchenActions';
+import { kitchenOptions } from './order-policy';
 
 export function OrderDetailScreen() {
   const t = useTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { current } = useCurrentRestaurant();
+  const outlet = useCurrentRestaurant();
+  const { current } = outlet;
   const rid = current?.id ?? '';
-  const order = usePartnerOrder(rid, id, { query: { enabled: !!rid, refetchInterval: 15_000 } });
-  const actions = useOrderActions(rid);
-
-  if (order.isLoading) return <Loading />;
+  const order = usePartnerOrder(rid, id, { query: { enabled: !!rid && !!id, refetchInterval: (query) => ['PLACED', 'ACCEPTED', 'READY', 'PICKED_UP'].includes(query.state.data?.status ?? '') ? 15_000 : false } });
+  if (outlet.isLoading || order.isLoading) return <Loading label="Opening order…" />;
+  if (!current || !id) return <ErrorState error={outlet.error ?? new Error('Choose an outlet to see this order.')} onRetry={() => void outlet.refetch()} />;
   if (order.error || !order.data) return <ErrorState error={order.error} onRetry={() => order.refetch()} />;
   const o = order.data;
-
-  const cancel = () =>
-    Alert.alert('Cancel this order?', 'Only cancel if you truly cannot prepare it. The customer is refunded and this affects your outlet rating.', [
-      { text: 'Item ran out', onPress: () => actions.mutate({ orderId: id, action: { kind: 'cancel', reason: 'An item ran out' } }) },
-      { text: 'Kitchen issue', onPress: () => actions.mutate({ orderId: id, action: { kind: 'cancel', reason: 'Kitchen issue' } }) },
-      { text: 'Keep order', style: 'cancel' },
-    ]);
-
-  const live = ['PLACED', 'ACCEPTED', 'READY'].includes(o.status);
+  const live = kitchenOptions(o, current.memberRole, current.avgPrepMinutes).canCall;
 
   return (
     <Screen scroll tone="surface" edges={['bottom']} contentStyle={{ gap: spacing.md }}>
@@ -48,6 +40,7 @@ export function OrderDetailScreen() {
               <Text style={{ flex: 1 }}>
                 <Text variant="subheading" color={t.brandText}>{i.quantity} × </Text>
                 {i.name}{i.variantName ? ` (${i.variantName})` : ''}
+                {i.addons.length ? ' + ' + i.addons.map((addon) => addon.name).join(', ') : ''}
               </Text>
             </Row>
             <Text>{formatPaise(i.lineTotalPaise)}</Text>
@@ -69,7 +62,8 @@ export function OrderDetailScreen() {
         </Card>
       ) : null}
 
-      <Card padded={false} style={{ paddingHorizontal: spacing.lg }}>
+      {current.status === 'active' ? <KitchenActions order={o} restaurant={current} detail /> : null}
+      {live || o.rider ? <Card padded={false} style={{ paddingHorizontal: spacing.lg }}>
         {live ? <ListItem icon="call-outline" title={`Call ${o.customerName}`} subtitle="Masked number — your phone stays private" onPress={() => void startCall(id, 'customer')} /> : null}
         {o.rider ? (
           <>
@@ -78,17 +72,11 @@ export function OrderDetailScreen() {
               icon="bicycle-outline"
               title={o.rider.name ?? 'Delivery partner'}
               subtitle={o.rider.vehicleNumber ?? undefined}
-              right={o.status !== 'DELIVERED' ? <IconButton name="call" label="Call rider" onPress={() => void startCall(id, 'rider')} size={36} background={t.successSoft} color={t.successText} /> : undefined}
+              right={live ? <IconButton name="call" label="Call rider" onPress={() => void startCall(id, 'rider')} size={36} background={t.successSoft} color={t.successText} /> : undefined}
             />
           </>
         ) : null}
-        {o.status === 'ACCEPTED' || o.status === 'READY' ? (
-          <>
-            <Divider inset={48} />
-            <ListItem icon="close-circle-outline" title="Cancel order" destructive onPress={cancel} />
-          </>
-        ) : null}
-      </Card>
+      </Card> : null}
 
       {o.cancelReason ? (
         <Row gap={spacing.sm}>

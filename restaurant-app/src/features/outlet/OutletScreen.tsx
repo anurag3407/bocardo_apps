@@ -1,74 +1,72 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Alert, Linking, StyleSheet, View } from 'react-native';
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import { errorMessage } from '@/core/api/api-error';
 import { partnerSetBusy, partnerSetHours, partnerUpdate } from '@/core/api/generated/partner/partner';
-import { usersDeleteAccount } from '@/core/api/generated/users/users';
 import { useAppConfig } from '@/core/app-config/use-app-config';
 import { signOut } from '@/core/auth/auth-actions';
 import { env } from '@/core/config/env';
 import { usePreferences } from '@/core/preferences/preferences-store';
-import { APPEARANCE_LABEL, AppearanceSheet, Badge, Button, Card, Chip, EmptyState, ErrorState, Icon, IconBadge, Input, Logo, radius, RatingBadge, Row, Screen, SettingsGroup, SettingsRow, spacing, Text, useColorMode, useTheme } from '@/ui';
-import { useCurrentRestaurant } from './selected-restaurant';
-import { PrivacySettingsRow } from '@/core/telemetry';
+import { APPEARANCE_LABEL, AppearanceSheet, Badge, Button, Card, Chip, EmptyState, ErrorState, Icon, IconBadge, IconButton, Input, Loading, Logo, radius, RatingBadge, Row, Screen, SettingsGroup, SettingsRow, spacing, Text, useColorMode, useTheme } from '@/ui';
+import { useBusyUntil, useCurrentRestaurant } from './selected-restaurant';
+import { AccountPrivacy } from '@/features/shell/AccountPrivacy';
 
-const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+import { buildSchedule, DAYS, weekFromSlots, type Shift } from './hours';
+
+function openLink(url: string) {
+  void Linking.openURL(url).catch(() => Alert.alert('Cannot open this link', 'Check your internet connection or try a different browser.'));
+}
 
 export function OutletScreen() {
   const t = useTheme();
   const config = useAppConfig();
-  const { current, restaurants, select, refetch, error } = useCurrentRestaurant();
+  const { current, restaurants, select, refetch, error, isLoading } = useCurrentRestaurant();
+  const busyUntil = useBusyUntil(current?.busyUntil);
   const [prep, setPrep] = useState<string | null>(null);
-  const [hours, setHours] = useState<Record<number, { opensAt: string; closesAt: string }> | null>(null);
+  const [hours, setHours] = useState<{ rid: string; week: Shift[][] } | null>(null);
+  const updating = useRef(false);
+  const [saving, setSaving] = useState(false);
   const appearance = usePreferences((p) => p.appearance);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const dark = useColorMode() === 'dark';
 
+  if (isLoading) return <Loading label="Opening your outlet…" />;
   if (error) return <Screen><ErrorState error={error} onRetry={() => void refetch()} /></Screen>;
-  if (!current) return <Screen><EmptyState icon="storefront-outline" title="No outlet found" message="Pull down to retry once the outlet is approved." /></Screen>;
+  if (!current) return <Screen><EmptyState icon="storefront-outline" title="No outlet found" action={{ label: 'Check again', onPress: () => void refetch() }} /></Screen>;
   const rid = current.id;
   const isManager = current.memberRole !== 'staff';
-  const editedHours = hours ?? Object.fromEntries(DAYS.map((_, d) => [d, current.hours.find((h) => h.dayOfWeek === d) ?? { opensAt: '', closesAt: '' }]));
+  const editedHours = hours?.rid === rid ? hours.week : weekFromSlots(current.hours);
+  const changeDay = (day: number, next: Shift[]) =>
+    setHours({ rid, week: editedHours.map((value, i) => i === day ? next : value) });
 
   const run = async (fn: () => Promise<unknown>) => {
+    if (updating.current) return;
+    updating.current = true;
+    setSaving(true);
     try {
       await fn();
       await refetch();
     } catch (e) {
       Alert.alert('Could not update', errorMessage(e));
+    } finally {
+      updating.current = false;
+      setSaving(false);
     }
   };
 
-  const saveHours = () =>
-    run(() =>
-      partnerSetHours(rid, {
-        hours: Object.entries(editedHours)
-          .filter(([, h]) => /^\d{2}:\d{2}$/.test(h.opensAt) && /^\d{2}:\d{2}$/.test(h.closesAt))
-          .map(([d, h]) => ({ dayOfWeek: Number(d), opensAt: h.opensAt, closesAt: h.closesAt })),
-      }).then(() => setHours(null)),
-    );
-
-  const deleteAccount = () =>
-    Alert.alert(
-      'Delete account?',
-      'Your personal profile and partner access will be deleted. Order and transaction records are retained for statutory compliance.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await usersDeleteAccount();
-              await signOut();
-            } catch (e) {
-              Alert.alert('Could not delete', errorMessage(e));
-            }
-          },
-        },
-      ],
-    );
+  const saveHours = () => {
+    try {
+      const slots = buildSchedule(editedHours);
+      const save = () => run(() => partnerSetHours(rid, { hours: slots }).then(() => setHours(null)));
+      if (slots.length) return save();
+      Alert.alert('Close for the whole week?', 'No orders will be accepted until you set new hours.', [
+        { text: 'Keep editing', style: 'cancel' }, { text: 'Close all days', style: 'destructive', onPress: save },
+      ]);
+    } catch (e) {
+      Alert.alert('Check your opening hours', errorMessage(e));
+    }
+  };
 
   return (
     <Screen scroll tone="surface">
@@ -94,7 +92,7 @@ export function OutletScreen() {
         <View style={{ gap: spacing.sm }}>
           <Text variant="overline" muted>Switch outlet</Text>
           <Row gap={spacing.sm} style={{ flexWrap: 'wrap' }}>
-            {restaurants.map((r) => <Chip key={r.id} label={r.name} icon="storefront-outline" active={r.id === rid} onPress={() => select(r.id)} />)}
+            {restaurants.map((r) => <Chip key={r.id} label={r.name} icon="storefront-outline" active={r.id === rid} onPress={() => { if (!updating.current && r.id !== rid) { setPrep(null); setHours(null); select(r.id); } }} />)}
           </Row>
         </View>
       ) : null}
@@ -105,14 +103,14 @@ export function OutletScreen() {
           <View style={{ flex: 1 }}>
             <Text variant="heading">Busy mode</Text>
             <Text variant="caption" muted>
-              {current.busyUntil ? `Paused until ${new Date(current.busyUntil).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}` : 'Pause new orders without going offline'}
+              {busyUntil ? `Paused until ${new Date(busyUntil).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}` : 'Pause new orders without going offline'}
             </Text>
           </View>
         </Row>
         <Row>
-          {[15, 30, 60].map((m) => <Button key={m} title={`${m} min`} kind="secondary" size="sm" onPress={() => run(() => partnerSetBusy(rid, { minutes: m }))} style={{ flex: 1 }} />)}
+          {[15, 30, 60].map((m) => <Button key={m} title={`${m} min`} kind="secondary" size="sm" disabled={saving} onPress={() => run(() => partnerSetBusy(rid, { minutes: m }))} style={{ flex: 1 }} />)}
         </Row>
-        {current.busyUntil ? <Button title="Resume orders now" icon="play" onPress={() => run(() => partnerSetBusy(rid, { minutes: 0 }))} /> : null}
+        {busyUntil ? <Button disabled={saving} title="Resume orders now" icon="play" onPress={() => run(() => partnerSetBusy(rid, { minutes: 0 }))} /> : null}
       </Card>
 
       {isManager ? (
@@ -126,8 +124,8 @@ export function OutletScreen() {
               </View>
             </Row>
             <Row style={{ alignItems: 'flex-start' }}>
-              <View style={{ flex: 1 }}><Input keyboardType="number-pad" icon="timer-outline" accessibilityLabel="Average preparation time in minutes" value={prep ?? String(current.avgPrepMinutes)} onChangeText={setPrep} hint="minutes" /></View>
-              <Button title="Save" disabled={prep === null} onPress={() => run(() => partnerUpdate(rid, { avgPrepMinutes: Number(prep) }).then(() => setPrep(null)))} style={{ minHeight: 52 }} />
+              <View style={{ flex: 1 }}><Input keyboardType="number-pad" icon="timer-outline" accessibilityLabel="Average preparation time in minutes" value={prep ?? String(current.avgPrepMinutes)} maxLength={3} editable={!saving} onChangeText={(v) => setPrep(v.replace(/[^0-9]/g, ''))} hint="5–120 minutes" /></View>
+              <Button title="Save" disabled={saving || prep === null || Number(prep) < 5 || Number(prep) > 120} onPress={() => run(() => partnerUpdate(rid, { avgPrepMinutes: Number(prep) }).then(() => setPrep(null)))} style={{ minHeight: 52 }} />
             </Row>
           </Card>
           <Card style={{ gap: spacing.md }}>
@@ -138,20 +136,43 @@ export function OutletScreen() {
                 <Text variant="caption" muted>24h HH:MM · blank = closed · same time = open all day</Text>
               </View>
             </Row>
-            <Row>
-              <View style={{ width: 44 }} />
-              <Text variant="overline" subtle style={{ flex: 1 }}>Opens</Text>
-              <Text variant="overline" subtle style={{ flex: 1 }}>Closes</Text>
-            </Row>
-            {DAYS.map((day, d) => (
-              <Row key={day}>
-                <Text variant="subheading" style={{ width: 44 }}>{day}</Text>
-                <View style={{ flex: 1 }}><Input value={editedHours[d].opensAt} accessibilityLabel={`${day} opening time`} placeholder="10:00" onChangeText={(v) => setHours({ ...editedHours, [d]: { ...editedHours[d], opensAt: v } })} /></View>
-                <View style={{ flex: 1 }}><Input value={editedHours[d].closesAt} accessibilityLabel={`${day} closing time`} placeholder="23:00" onChangeText={(v) => setHours({ ...editedHours, [d]: { ...editedHours[d], closesAt: v } })} /></View>
-              </Row>
-            ))}
+            {DAYS.map((day, d) => {
+              const daySlots = editedHours[d];
+              return (
+                <View key={day} style={{ gap: spacing.sm }}>
+                  <Row justify="space-between">
+                    <Text variant="subheading">{day}</Text>
+                    <Button size="sm" kind="ghost" title="Add shift" icon="add" disabled={saving}
+                      accessibilityLabel={'Add shift on ' + day}
+                      onPress={() => changeDay(d, [...daySlots, { opensAt: '', closesAt: '' }])} />
+                  </Row>
+                  {daySlots.map((shift, index) => {
+                    const change = (patch: Partial<Shift>) =>
+                      changeDay(d, daySlots.map((slot, i) => i === index ? { ...slot, ...patch } : slot));
+                    const label = day + ' shift ' + (index + 1);
+                    return (
+                      <Row key={index}>
+                        <View style={{ flex: 1 }}>
+                          <Input value={shift.opensAt} accessibilityLabel={label + ' opens'} placeholder="10:00" editable={!saving}
+                            maxLength={5} onChangeText={(v) => change({ opensAt: v })} />
+                        </View>
+                        <Text muted>to</Text>
+                        <View style={{ flex: 1 }}>
+                          <Input value={shift.closesAt} accessibilityLabel={label + ' closes'} placeholder="23:00" editable={!saving}
+                            maxLength={5} onChangeText={(v) => change({ closesAt: v })} />
+                        </View>
+                        {daySlots.length > 1 && !saving ? (
+                          <IconButton name="remove-circle-outline" size={34} label={'Remove ' + label} color={t.dangerText}
+                            onPress={() => changeDay(d, daySlots.filter((_, i) => i !== index))} />
+                        ) : null}
+                      </Row>
+                    );
+                  })}
+                </View>
+              );
+            })}
             <Text variant="caption" subtle>Closing earlier than opening means the slot runs past midnight.</Text>
-            <Button title="Save hours" icon="checkmark" disabled={!hours} onPress={saveHours} />
+            <Button title="Save hours" icon="checkmark" disabled={saving || hours?.rid !== rid} onPress={saveHours} />
           </Card>
         </>
       ) : null}
@@ -164,22 +185,18 @@ export function OutletScreen() {
         <SettingsRow icon="color-palette-outline" title="Appearance" value={APPEARANCE_LABEL[appearance]} onPress={() => setAppearanceOpen(true)} />
       </SettingsGroup>
 
-      <SettingsGroup title="Privacy & data">
-        <PrivacySettingsRow />
-      </SettingsGroup>
+      <AccountPrivacy blocked={saving ? 'Wait for your outlet changes to finish.' : undefined} />
 
       <SettingsGroup title="Help & legal">
         <SettingsRow icon="chatbubble-ellipses-outline" title="Partner support" subtitle="Payouts, menu, documents" onPress={() => router.push('/support/new')} />
-        <SettingsRow icon="shield-checkmark-outline" title="Privacy policy" onPress={() => void Linking.openURL(`${env.webUrl}/privacy`)} />
-        <SettingsRow icon="document-text-outline" title="Terms of service" onPress={() => void Linking.openURL(`${env.webUrl}/terms`)} />
+        <SettingsRow icon="document-text-outline" title="Terms of service" onPress={() => openLink(`${env.webUrl}/terms`)} />
       </SettingsGroup>
 
       <SettingsGroup title="Account">
-        {config.updateAvailable && config.apkUrl ? (
-          <SettingsRow icon="cloud-download-outline" title={`Update to v${config.latestVersion}`} subtitle={config.releaseNotes ?? 'Tap to download the latest version'} onPress={() => void Linking.openURL(config.apkUrl!)} />
+        {config.updateAvailable && config.updateUrl ? (
+          <SettingsRow icon="cloud-download-outline" title={`Update to v${config.latestVersion}`} subtitle={config.releaseNotes ?? 'Tap to download the latest version'} onPress={() => openLink(config.updateUrl!)} />
         ) : null}
         <SettingsRow icon="log-out-outline" title="Sign out" chevron={false} onPress={() => void signOut()} />
-        <SettingsRow icon="trash-outline" title="Delete account" destructive chevron={false} onPress={deleteAccount} />
       </SettingsGroup>
 
       <View style={{ alignItems: 'center', gap: spacing.xs, marginTop: spacing.md, marginBottom: spacing.xl, opacity: 0.8 }}>

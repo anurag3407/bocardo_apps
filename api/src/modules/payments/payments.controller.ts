@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { AuthUser } from '../../common/auth/auth-user';
 import { CurrentUser, Public } from '../../common/auth/decorators';
 import type { AppRequest } from '../../common/http/request-context';
+import { RateLimit } from '../../common/rate-limit/rate-limit.guard';
 import { CustomerOrderDto } from '../orders/orders.dto';
 import { PaymentsService } from './payments.service';
 
@@ -24,6 +25,7 @@ export class PaymentsController {
 
   @ApiBearerAuth()
   @Post('payments/verify')
+  @RateLimit(24, 60)
   @ZodResponse({ type: CustomerOrderDto, status: 200 })
   verify(@CurrentUser() user: AuthUser, @Body() body: VerifyPaymentDto) {
     return this.payments.verifyFromClient(user.id, body);

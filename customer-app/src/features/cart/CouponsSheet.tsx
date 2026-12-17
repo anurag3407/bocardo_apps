@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Coupon } from '@/core/api/generated/model';
 import { useCouponsList } from '@/core/api/generated/promotions/promotions';
 import { formatPaise } from '@/lib/format';
-import { Badge, Button, Card, Divider, EmptyState, Icon, IconButton, Input, Loading, radius, Row, spacing, Text, useTheme } from '@/ui';
+import { Badge, Button, Card, Divider, EmptyState, ErrorState, Icon, IconButton, Input, Loading, radius, Row, spacing, Text, useTheme } from '@/ui';
 
 interface CouponsSheetProps {
   visible: boolean;
@@ -50,6 +50,7 @@ export function CouponsSheet({ visible, restaurantId, itemTotalPaise, appliedCod
           <Row style={{ alignItems: 'flex-start' }}>
             <View style={{ flex: 1 }}>
               <Input
+                maxLength={30}
                 value={input}
                 onChangeText={(v) => setInput(v.toUpperCase())}
                 placeholder="Enter coupon code"
@@ -65,7 +66,9 @@ export function CouponsSheet({ visible, restaurantId, itemTotalPaise, appliedCod
           </Row>
         </View>
 
-        {coupons.isLoading ? (
+        {coupons.error ? (
+          <ErrorState error={coupons.error} onRetry={() => coupons.refetch()} />
+        ) : coupons.isLoading ? (
           <Loading />
         ) : (
           <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }}>
@@ -79,7 +82,7 @@ export function CouponsSheet({ visible, restaurantId, itemTotalPaise, appliedCod
                 return (
                   <Card key={c.id} variant={isApplied ? 'outlined' : 'elevated'} style={[styles.card, isApplied && { borderColor: t.success, backgroundColor: t.successSoft }]}>
                     <Row justify="space-between" gap={spacing.md}>
-                      <Row gap={spacing.sm} style={{ flex: 1 }}>
+                      <Row gap={spacing.sm} style={{ flex: 1, flexWrap: 'wrap' }}>
                         <View style={[styles.codeBadge, { backgroundColor: t.brandSoft, borderColor: t.brand }]}>
                           <Text variant="label" color={t.brandText} style={{ fontWeight: '800', letterSpacing: 0.6 }}>{c.code}</Text>
                         </View>
@@ -105,7 +108,7 @@ export function CouponsSheet({ visible, restaurantId, itemTotalPaise, appliedCod
                     <Divider />
                     <Row gap={spacing.xs}>
                       <Icon name={eligible ? 'checkmark-circle' : 'information-circle'} size={14} color={eligible ? t.successText : t.warningText} />
-                      <Text variant="caption" color={eligible ? t.successText : t.warningText}>
+                      <Text variant="caption" style={{ flex: 1 }} color={eligible ? t.successText : t.warningText}>
                         {eligible
                           ? c.minOrderPaise > 0
                             ? `Valid on orders above ${formatPaise(c.minOrderPaise)}`
@@ -128,5 +131,5 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.lg, paddingTop: spacing.xl, borderBottomWidth: StyleSheet.hairlineWidth },
   inputBar: { padding: spacing.lg, borderBottomWidth: StyleSheet.hairlineWidth },
   card: { gap: spacing.sm },
-  codeBadge: { borderWidth: 1, borderStyle: 'dashed', borderRadius: radius.sm, paddingHorizontal: spacing.sm, paddingVertical: 4 },
+  codeBadge: { flexShrink: 1, borderWidth: 1, borderStyle: 'dashed', borderRadius: radius.sm, paddingHorizontal: spacing.sm, paddingVertical: 4 },
 });

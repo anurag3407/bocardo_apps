@@ -13,6 +13,10 @@ import { usePreferences } from '@/core/preferences/preferences-store';
 import { PrivacySettingsRow, track } from '@/core/telemetry';
 import { APPEARANCE_LABEL, AppearanceSheet, Button, Icon, Input, Logo, radius, Row, Screen, SettingsGroup, SettingsRow, spacing, Text, Toggle, useColorMode, useTheme, VegMark, type IconName } from '@/ui';
 
+function openLink(url: string) {
+  void Linking.openURL(url).catch(() => Alert.alert("Couldn't open this link", 'Please try again later.'));
+}
+
 export function AccountScreen() {
   const t = useTheme();
   const me = useUsersMe();
@@ -36,7 +40,7 @@ export function AccountScreen() {
   };
 
   const deleteAccount = () =>
-    Alert.alert('Delete account?', 'Your personal data will be erased. Order records are kept for legal reasons.', [
+    Alert.alert('Delete account?', 'This deletes your sign-in across all Bocardo apps and removes your saved details. Any outlet you own alone will close. Order and payment records may be retained. Finish any active orders or deliveries first.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
@@ -107,14 +111,14 @@ export function AccountScreen() {
       </SettingsGroup>
 
       <SettingsGroup title="Help & legal">
-        <SettingsRow icon="chatbubble-ellipses-outline" title="Help & support" subtitle={supportPhone ? `Raise a ticket or call ${supportPhone}` : 'Raise a ticket, we reply fast'} onPress={() => router.push('/support/new')} />
-        <SettingsRow icon="shield-checkmark-outline" title="Privacy policy" onPress={() => Linking.openURL(`${env.webUrl}/privacy`)} />
-        <SettingsRow icon="document-text-outline" title="Terms of service" onPress={() => Linking.openURL(`${env.webUrl}/terms`)} />
+        <SettingsRow icon="chatbubble-ellipses-outline" title="Help & support" subtitle={supportPhone ? `Raise a ticket or call ${supportPhone}` : 'Send a support request'} onPress={() => router.push('/support/new')} />
+        <SettingsRow icon="shield-checkmark-outline" title="Privacy policy" onPress={() => openLink(`${env.webUrl}/privacy`)} />
+        <SettingsRow icon="document-text-outline" title="Terms of service" onPress={() => openLink(`${env.webUrl}/terms`)} />
       </SettingsGroup>
 
       <SettingsGroup title="Account">
-        {config.updateAvailable && config.apkUrl ? (
-          <SettingsRow icon="cloud-download-outline" title={`Update to v${config.latestVersion}`} subtitle={config.releaseNotes ?? 'Tap to download the latest version'} onPress={() => void Linking.openURL(config.apkUrl!)} />
+        {config.updateAvailable && config.updateUrl ? (
+          <SettingsRow icon="cloud-download-outline" title={`Update to v${config.latestVersion}`} subtitle={config.releaseNotes ?? 'Tap to download the latest version'} onPress={() => void openLink(config.updateUrl!)} />
         ) : null}
         <SettingsRow icon="log-out-outline" title="Sign out" chevron={false} onPress={() => { qc.clear(); void signOut(); }} />
         <SettingsRow icon="trash-outline" title="Delete account" destructive chevron={false} onPress={deleteAccount} />

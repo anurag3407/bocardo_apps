@@ -14,7 +14,7 @@ export function ConsentSheet() {
   const show = useConsent(needsConsentPrompt);
   const decide = useConsent((s) => s.decide);
   const [details, setDetails] = useState(false);
-  const [analytics, setAnalytics] = useState(true);
+  const [analytics, setAnalytics] = useState(false);
 
   if (!show) return null;
   return (
@@ -30,8 +30,7 @@ export function ConsentSheet() {
               </View>
             </Row>
             <Text variant="body" muted>
-              Can we collect anonymous usage data (which screens you open and what you tap) to make Bocardo better? We never use your phone
-              number, name or address for this, and we never sell your data.
+              May we link screen views, app actions and crash reports to your account ID to improve Bocardo? We don’t include your name, phone number or address. Your choice won’t affect your orders.
             </Text>
 
             {details ? (

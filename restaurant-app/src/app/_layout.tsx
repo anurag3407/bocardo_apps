@@ -54,7 +54,6 @@ function RootLayout() {
               <Stack.Screen name="order/[id]" options={{ title: 'Order' }} />
               <Stack.Screen name="menu/item" options={{ title: 'Item', presentation: 'modal' }} />
               <Stack.Screen name="history" options={{ title: 'Order history' }} />
-              <Stack.Screen name="support/new" options={{ title: 'Support', presentation: 'modal' }} />
             </Stack.Protected>
             <Stack.Protected guard={signedIn && !isPartner}>
               <Stack.Screen name="(onboarding)" options={{ headerShown: false }} />
@@ -63,6 +62,9 @@ function RootLayout() {
                 may only be declared once, so it sits under the shared guard. */}
             <Stack.Protected guard={signedIn}>
               <Stack.Screen name="onboarding" options={{ headerShown: false }} />
+            </Stack.Protected>
+            <Stack.Protected guard={signedIn}>
+              <Stack.Screen name="support/new" options={{ title: 'Support', presentation: 'modal' }} />
             </Stack.Protected>
             <Stack.Protected guard={!signedIn}>
               <Stack.Screen name="(auth)" options={{ headerShown: false }} />

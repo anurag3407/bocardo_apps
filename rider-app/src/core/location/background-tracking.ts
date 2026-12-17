@@ -3,7 +3,7 @@ import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
 import { isApiError } from '../api/api-error';
 import { httpClient } from '../api/http-client';
-import { supabase } from '../auth/supabase';
+import { afterUpload, restoreQueue } from './queue-policy';
 import { kv, readPersistedSession } from '../storage/kv';
 
 /**
@@ -14,6 +14,8 @@ import { kv, readPersistedSession } from '../storage/kv';
 export const LOCATION_TASK = 'bocardo-rider-location';
 const QUEUE_KEY = 'rider-location-queue';
 const MAX_QUEUE = 300;
+const OWNER_KEY = 'rider-tracking-owner';
+const ALWAYS = Platform.OS === 'ios' ? 'Always' : 'Allow all the time';
 
 interface Point {
   lat: number;
@@ -35,65 +37,64 @@ const toPoint = (l: Location.LocationObject): Point => ({
   recordedAt: new Date(l.timestamp).toISOString(),
 });
 
-let flushing = false;
-const buffer: Point[] = [];
-let hydrated = false;
+type Queue = { owner: string; since: number; points: Point[]; flushing: boolean; signal: AbortSignal };
+let currentQueue: Promise<Queue | null> | undefined;
+let lifetime = new AbortController();
+let trackingStopped = false;
 let lastSuccessAt = 0;
 
-async function hydrate() {
-  if (hydrated) return;
-  hydrated = true;
-  try {
-    const queued: Point[] = JSON.parse((await kv.getItem(QUEUE_KEY)) ?? '[]');
-    if (queued.length) buffer.unshift(...queued.slice(-MAX_QUEUE));
-  } catch {
-    // corrupted queue: start clean
-  }
+async function hydrate(signal: AbortSignal): Promise<Queue | null> {
+  const [rawOwner, raw, session] = await Promise.all([
+    kv.getItem(OWNER_KEY), kv.getItem(QUEUE_KEY), readPersistedSession(),
+  ]);
+  const { owner, since } = JSON.parse(rawOwner ?? '{}');
+  if (!owner || !Number.isFinite(since) || owner !== session?.user?.id || signal.aborted) return null;
+  return { owner, since, signal, flushing: false, points: restoreQueue<Point>(raw, owner, since) };
 }
 
-/** Sends queued + new points; stops immediately when offline or unauthenticated. */
+/** Only upload points from this rider's current duty window, including headless restarts. */
 export async function uploadPoints(points: Point[]) {
-  await hydrate();
-  buffer.push(...points);
-  if (buffer.length > MAX_QUEUE) buffer.splice(0, buffer.length - MAX_QUEUE);
-  if (flushing) return;
-  flushing = true;
+  if (trackingStopped) return;
+  const pending = currentQueue ??= hydrate(lifetime.signal).catch(() => null);
+  const queue = await pending;
+  if (!queue) {
+    if (currentQueue === pending) currentQueue = undefined;
+    return;
+  }
+  if (queue.signal.aborted) return;
+  const eligible = points.filter((point) => Date.parse(point.recordedAt) >= queue.since);
+  queue.points = [...queue.points, ...eligible].slice(-MAX_QUEUE);
+  if (queue.flushing || !queue.points.length) return;
+  queue.flushing = true;
   try {
-    while (buffer.length) {
-      const batch = buffer.slice(0, 100);
+    while (queue.points.length && !queue.signal.aborted) {
+      const session = await readPersistedSession();
+      if (queue.signal.aborted || !session || session.user?.id !== queue.owner) return;
+      const batch = queue.points.slice(0, 100);
       await httpClient('/rider/location', {
         method: 'POST',
+        signal: queue.signal,
         body: JSON.stringify({ points: batch }),
       });
-      // Only remove what was actually accepted; points queued during the await
-      // stay in the buffer for the next iteration.
-      buffer.splice(0, batch.length);
+      if (queue.signal.aborted) return;
+      queue.points = afterUpload(queue.points, batch);
       lastSuccessAt = Date.now();
     }
-    await kv.removeItem(QUEUE_KEY);
+    if (!queue.signal.aborted) await kv.removeItem(QUEUE_KEY);
   } catch (err) {
-    if (isApiError(err) && (err.status === 409 || err.status === 403 || err.status === 401)) {
-      // Server says rider is offline or unauthorized: clear stale points instead of
-      // re-queuing up to 300 points and repeating rejected uploads.
-      buffer.splice(0, buffer.length);
+    if (queue.signal.aborted) return;
+    if (isApiError(err) && [409, 403, 401].includes(err.status)) {
+      const session = await readPersistedSession().catch(() => null);
+      if (queue.signal.aborted) return;
+      queue.points = [];
       await kv.removeItem(QUEUE_KEY).catch(() => undefined);
-      const { data } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
-      const persisted = data.session ?? (await readPersistedSession().catch(() => null));
-      if (err.status === 409 || err.status === 403 || !persisted) {
-        await stopTracking().catch(() => undefined);
-      }
+      if (err.status !== 401 || !session) await stopTracking().catch(() => undefined);
       return;
     }
-    await kv.setItem(QUEUE_KEY, JSON.stringify(buffer.slice(-MAX_QUEUE)));
+    await kv.setItem(QUEUE_KEY, JSON.stringify({ owner: queue.owner, points: queue.points })).catch(() => undefined);
   } finally {
-    flushing = false;
+    queue.flushing = false;
   }
-}
-
-/** Drop unsent points when a different rider signs in on this device. */
-export async function clearLocationQueue() {
-  buffer.splice(0, buffer.length);
-  await kv.removeItem(QUEUE_KEY);
 }
 
 // Must be defined at module scope and imported at app start (see app/_layout.tsx).
@@ -104,7 +105,7 @@ TaskManager.defineTask<{ locations: Location.LocationObject[] }>(LOCATION_TASK, 
 
 export class BackgroundPermissionError extends Error {
   constructor() {
-    super('Allow location "All the time" so customers can track deliveries while the app is in the background');
+    super('Set Location to “' + ALWAYS + '” for Bocardo Rider in Settings before going on duty.');
   }
 }
 
@@ -129,8 +130,8 @@ const MODE_KEY = 'rider-tracking-mode';
 async function promptBackgroundDisclosure(): Promise<boolean> {
   return new Promise<boolean>((resolve) => {
     Alert.alert(
-      'Location Access in Background',
-      'Bocardo Rider collects location data to enable real-time order dispatch, navigation, and live customer tracking even when the app is closed or not in use.\n\nPlease select "Allow all the time" in the next prompt so you do not miss nearby delivery orders.',
+      'Share location while on duty?',
+      'While you are online, Bocardo Rider uses your location to match nearby orders and share trip progress with the customer, even with the screen locked or the app in the background. Going offline stops sharing.\n\nChoose “' + ALWAYS + '” for Location in your device settings.',
       [
         { text: 'Not Now', style: 'cancel', onPress: () => resolve(false) },
         { text: 'Agree & Continue', onPress: () => resolve(true) },
@@ -153,43 +154,84 @@ export async function ensureTrackingPermissions() {
   }
 }
 
-export async function startTracking(mode: TrackingMode = 'idle') {
-  await ensureTrackingPermissions();
+// Serialise native task changes: a mode switch and sign-out can otherwise race and restart GPS.
+let lifecycle: Promise<void> = Promise.resolve();
+function schedule(change: () => Promise<void>) {
+  const result = lifecycle.then(change);
+  lifecycle = result.catch(() => undefined);
+  return result;
+}
 
-  const running = await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK);
-  if (running && (await kv.getItem(MODE_KEY)) === mode) return;
-  if (running) await Location.stopLocationUpdatesAsync(LOCATION_TASK);
+export function startTracking(mode: TrackingMode = 'idle') {
+  const signal = lifetime.signal;
+  return schedule(async () => {
+    if (signal.aborted) return;
+    const session = await readPersistedSession();
+    if (!session?.user?.id) throw new Error('Sign in again to share your location.');
+    // Only an explicit duty switch may ask for permission. A reboot or returning
+    // from Settings must not summon a new permission request.
+    const [fg, bg] = await Promise.all([
+      Location.getForegroundPermissionsAsync(), Location.getBackgroundPermissionsAsync(),
+    ]);
+    if (signal.aborted) return;
+    if (!fg.granted || !bg.granted) throw new BackgroundPermissionError();
+    const owner = session.user.id;
+    const running = await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK);
+    const raw = await kv.getItem(OWNER_KEY);
+    let previous: { owner?: string; since?: number } | null = null;
+    try { previous = raw ? JSON.parse(raw) : null; } catch { /* damaged record: begin a new shift */ }
+    const sameOwner = previous?.owner === owner && Number.isFinite(previous?.since);
+    if (running && sameOwner && (await kv.getItem(MODE_KEY)) === mode) {
+      if (!signal.aborted) trackingStopped = false;
+      return;
+    }
+    if (running) await Location.stopLocationUpdatesAsync(LOCATION_TASK);
+    if (signal.aborted) return;
+    if (!sameOwner) {
+      currentQueue = undefined;
+      await kv.removeItem(QUEUE_KEY);
+      await kv.setItem(OWNER_KEY, JSON.stringify({ owner, since: Date.now() }));
+    }
 
-  await Location.startLocationUpdatesAsync(LOCATION_TASK, {
-    ...PROFILES[mode],
-    pausesUpdatesAutomatically: false,
-    activityType: Location.ActivityType.OtherNavigation,
-    showsBackgroundLocationIndicator: true,
-    foregroundService: {
-      notificationTitle: mode === 'active' ? 'Delivery in progress' : 'You are on duty',
-      notificationBody: mode === 'active' ? 'Sharing live location with the customer' : 'Waiting for delivery requests',
-      notificationColor: '#FF5A1F',
-      killServiceOnDestroy: false,
-    },
+    await Location.startLocationUpdatesAsync(LOCATION_TASK, {
+      ...PROFILES[mode],
+      pausesUpdatesAutomatically: false,
+      activityType: Location.ActivityType.OtherNavigation,
+      showsBackgroundLocationIndicator: true,
+      foregroundService: {
+        notificationTitle: mode === 'active' ? 'Delivery in progress' : 'You are on duty',
+        notificationBody: mode === 'active' ? 'Sharing live location with the customer' : 'Waiting for delivery requests',
+        notificationColor: '#0677A8',
+        killServiceOnDestroy: false,
+      },
+    });
+    if (signal.aborted) return;
+    trackingStopped = false;
+    await kv.setItem(MODE_KEY, mode);
   });
-  await kv.setItem(MODE_KEY, mode);
 }
 
-/** Switches GPS profile only if tracking is already running (never starts it implicitly). */
-export async function setTrackingMode(mode: TrackingMode) {
-  if (!(await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK))) return;
-  if ((await kv.getItem(MODE_KEY)) === mode) return;
-  await startTracking(mode);
-}
-
-export async function stopTracking() {
-  if (await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK)) await Location.stopLocationUpdatesAsync(LOCATION_TASK);
-  await kv.removeItem(MODE_KEY);
+export function stopTracking() {
+  trackingStopped = true;
+  lifetime.abort();
+  lifetime = new AbortController();
+  currentQueue = undefined;
+  lastSuccessAt = 0;
+  return schedule(async () => {
+    try {
+      if (await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK)) {
+        await Location.stopLocationUpdatesAsync(LOCATION_TASK);
+      }
+    } finally {
+      await Promise.all([kv.removeItem(MODE_KEY), kv.removeItem(OWNER_KEY), kv.removeItem(QUEUE_KEY)]);
+      currentQueue = undefined;
+    }
+  });
 }
 
 /** Emits an immediate location heartbeat on resume/launch if no recent ping succeeded. */
 export async function syncCurrentLocation(minIntervalMs = 25_000): Promise<void> {
-  if (Date.now() - lastSuccessAt < minIntervalMs) return;
+  if (trackingStopped || Date.now() - lastSuccessAt < minIntervalMs) return;
   try {
     const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
     await uploadPoints([toPoint(pos)]);
@@ -203,12 +245,21 @@ export async function lastKnownPosition(): Promise<{ lat: number; lng: number } 
   return pos ? { lat: pos.coords.latitude, lng: pos.coords.longitude } : null;
 }
 
-export async function currentPosition() {
-  const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
-  return { lat: pos.coords.latitude, lng: pos.coords.longitude };
+export async function currentPosition(timeoutMs = 15_000) {
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const pos = await Promise.race([
+      Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }),
+      new Promise<never>((_, reject) => {
+        timeout = setTimeout(() => reject(new Error('Could not get your location. Check GPS and try again.')), timeoutMs);
+      }),
+    ]);
+    return { lat: pos.coords.latitude, lng: pos.coords.longitude };
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
-/** Opens turn-by-turn navigation in Google Maps (falls back to the browser). */
 /**
  * Turn-by-turn in the Google Maps app (free for us — no Directions API call). On Android the
  * `google.navigation:` intent starts navigation straight away in two-wheeler mode (`mode=l`);

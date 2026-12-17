@@ -30,7 +30,7 @@ function read(): ConsentState | null {
   try {
     const raw = window.localStorage.getItem(KEY);
     const parsed = raw ? (JSON.parse(raw) as ConsentState) : null;
-    cached = parsed && parsed.version === POLICY_VERSION ? parsed : null;
+    cached = parsed && typeof parsed.analytics === 'boolean' && parsed.version === POLICY_VERSION ? parsed : null;
   } catch {
     cached = null;
   }
@@ -84,9 +84,19 @@ export function anonymousId(): string {
   }
 }
 
+function refreshConsent(event: StorageEvent) {
+  if (event.key !== null && event.key !== KEY) return;
+  cached = undefined;
+  emit();
+}
+
 function subscribe(l: Listener) {
+  if (!listeners.size) window.addEventListener('storage', refreshConsent);
   listeners.add(l);
-  return () => listeners.delete(l);
+  return () => {
+    listeners.delete(l);
+    if (!listeners.size) window.removeEventListener('storage', refreshConsent);
+  };
 }
 
 /** `undefined` on the server / first render, `null` when not decided yet. */

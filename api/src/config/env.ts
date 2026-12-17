@@ -78,7 +78,7 @@ export const envSchema = z
     ALLOW_MOCK_PAYMENTS: envBoolean.default(false),
 
     DATABASE_URL: z.string().default('postgresql://postgres:postgres@127.0.0.1:54322/postgres'),
-    DATABASE_POOL_MAX: z.coerce.number().int().default(10),
+    DATABASE_POOL_MAX: z.coerce.number().int().positive().default(10),
 
     SUPABASE_URL: z.string().url().default('http://127.0.0.1:54321'),
     SUPABASE_SERVICE_ROLE_KEY: optionalString,
@@ -182,6 +182,15 @@ export const envSchema = z
       }
     }
     if (env.NODE_ENV !== 'production' || env.ALLOW_DEV_FALLBACKS) return;
+    if (!env.FIREBASE_SERVICE_ACCOUNT_PATH && !env.FIREBASE_SERVICE_ACCOUNT_BASE64) {
+      ctx.addIssue({
+        code: 'custom', path: ['FIREBASE_SERVICE_ACCOUNT_PATH'],
+        message: 'set this or FIREBASE_SERVICE_ACCOUNT_BASE64 for phone sign-in and App Check',
+      });
+    }
+    if (!env.SUPABASE_URL.startsWith('https://')) {
+      ctx.addIssue({ code: 'custom', path: ['SUPABASE_URL'], message: 'must use HTTPS in production' });
+    }
     // In-memory/dev fallbacks are unsafe with more than one instance — require real providers.
     if (env.TELEPHONY_PROVIDER === 'direct') {
       ctx.addIssue({

@@ -6,6 +6,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { AnalyticsDtoCancellationReasonsItem } from './analyticsDtoCancellationReasonsItem';
+import type { AnalyticsDtoCosts } from './analyticsDtoCosts';
 import type { AnalyticsDtoDailyItem } from './analyticsDtoDailyItem';
 import type { AnalyticsDtoPaymentMix } from './analyticsDtoPaymentMix';
 import type { AnalyticsDtoPrevious } from './analyticsDtoPrevious';
@@ -35,6 +36,8 @@ export interface AnalyticsDto {
      */
   weekHour: number[][];
   paymentMix: AnalyticsDtoPaymentMix;
+  asOf: string;
+  costs: AnalyticsDtoCosts;
   revenue: AnalyticsDtoRevenue;
   insights: Insight[];
   daily: AnalyticsDtoDailyItem[];

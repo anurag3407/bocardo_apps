@@ -97,7 +97,10 @@ describe('OrdersService', () => {
       })),
       selectFrom: jest.fn(() => ({
         selectAll: jest.fn().mockReturnThis(),
+        select: jest.fn().mockReturnThis(),
+        forShare: jest.fn().mockReturnThis(),
         where: jest.fn().mockReturnThis(),
+        executeTakeFirst: jest.fn(async () => ({id: 'active'})),
         executeTakeFirstOrThrow,
       })),
     };

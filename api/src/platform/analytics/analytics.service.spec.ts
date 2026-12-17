@@ -10,13 +10,13 @@ jest.mock('posthog-node', () => ({
   })),
 }));
 
-function dbReturning(consent: boolean | null) {
+function dbReturning(consent: boolean | null, version = loadEnv({}).CONSENT_POLICY_VERSION) {
   const chain = {
     selectFrom: () => chain,
     select: () => chain,
     where: () => chain,
     executeTakeFirst: () =>
-      Promise.resolve(consent === null ? undefined : { analytics_consent: consent }),
+      Promise.resolve(consent === null ? undefined : { analytics_consent: consent, consent_policy_version: version, is_blocked: false, deleted_at: null }),
   };
   return chain as never;
 }
@@ -66,7 +66,7 @@ describe('AnalyticsService', () => {
         dbReturning(consent),
       );
       await svc.capture({ event: 'order_placed', userId: 'u1', subjectId: 'order:1' });
-      expect(captured[0]).toMatchObject({ distinctId: 'anon:order:1' });
+      expect(captured[0]).toMatchObject({ distinctId: expect.stringMatching(/^anon:[a-f0-9]{64}$/) });
       expect((captured[0].properties as Record<string, unknown>).$process_person_profile).toBe(
         false,
       );
@@ -75,10 +75,23 @@ describe('AnalyticsService', () => {
     }
   });
 
+  it('ignores prior policy opt-ins and strips identifiers, text and phone numbers', async () => {
+    const svc = new AnalyticsService(loadEnv({ POSTHOG_API_KEY: 'phc_test' }), dbReturning(true, 'old'));
+    await svc.capture({
+      event: 'order_cancelled', userId: 'u1', subjectId: 'order:1',
+      properties: { rider_id: 'rider', order_id: 'order', cancel_reason: 'free text', phone: 'private', item_count: 1 },
+    });
+    expect(captured[0]).toMatchObject({ distinctId: expect.stringMatching(/^anon:/), properties: { item_count: 1 } });
+    const properties = captured[0].properties;
+    for (const field of ['rider_id', 'order_id', 'cancel_reason', 'phone']) expect(properties).not.toHaveProperty(field);
+    await svc.identify('u1', { city: 'test' });
+    expect(captured).toHaveLength(1);
+  });
+
   it('applies a fresh consent answer without waiting for the cache', async () => {
     const svc = new AnalyticsService(loadEnv({ POSTHOG_API_KEY: 'phc_test' }), dbReturning(true));
     svc.rememberConsent('u1', false);
     await svc.capture({ event: 'order_placed', userId: 'u1', subjectId: 'order:1' });
-    expect(captured[0]).toMatchObject({ distinctId: 'anon:order:1' });
+    expect(captured[0]).toMatchObject({ distinctId: expect.stringMatching(/^anon:[a-f0-9]{64}$/) });
   });
 });

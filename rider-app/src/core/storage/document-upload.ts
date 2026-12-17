@@ -1,4 +1,3 @@
-import { Platform } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { supabase } from '../auth/supabase';
 
@@ -14,21 +13,16 @@ export type RiderDocumentType =
   | 'cheque';
 
 /**
- * Lets the rider pick or snap a clear photo/scan of their document
+ * Lets the rider select a clear photo/scan of their document
  * (Aadhaar, PAN, Driving Licence, Vehicle RC, or Cancelled Cheque/Passbook).
  */
 export async function pickDocumentImage(): Promise<string | null> {
-  if (Platform.OS === 'ios') {
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      throw new Error('Photo library permission is needed to select documents');
-    }
-  }
-
+  // Use the system's single-file picker, not library-wide access or a square crop of an ID.
   const result = await ImagePicker.launchImageLibraryAsync({
     mediaTypes: ['images'],
     quality: 0.7,
-    allowsEditing: true,
+    allowsEditing: false,
+    exif: false,
   });
 
   return result.canceled ? null : result.assets[0].uri;

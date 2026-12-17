@@ -10,7 +10,7 @@ export class StorageService {
 
   private get headers() {
     const key = this.env.SUPABASE_SERVICE_ROLE_KEY!;
-    return { apikey: key, Authorization: `Bearer ${key}` };
+    return { apikey: key, ...(key.startsWith('sb_secret_') ? {} : { Authorization: `Bearer ${key}` }) };
   }
 
   get configured() {
@@ -21,7 +21,7 @@ export class StorageService {
     if (!this.configured) return true; // dev without storage: trust the client
     const res = await fetch(
       `${this.env.SUPABASE_URL}/storage/v1/object/info/${bucket}/${encodePath(path)}`,
-      { headers: this.headers },
+      { headers: this.headers, signal: AbortSignal.timeout(5_000), redirect: 'error' },
     ).catch(() => null);
     return Boolean(res?.ok);
   }
@@ -33,6 +33,8 @@ export class StorageService {
         `${this.env.SUPABASE_URL}/storage/v1/object/sign/${bucket}/${encodePath(path)}`,
         {
           method: 'POST',
+          signal: AbortSignal.timeout(5_000),
+          redirect: 'error',
           headers: { ...this.headers, 'Content-Type': 'application/json' },
           body: JSON.stringify({ expiresIn: expiresInSeconds }),
         },
@@ -40,25 +42,26 @@ export class StorageService {
       if (!res.ok) return null;
       const { signedURL } = (await res.json()) as { signedURL: string };
       return `${this.env.SUPABASE_URL}/storage/v1${signedURL}`;
-    } catch (err) {
-      this.logger.warn(`signing ${bucket}/${path} failed: ${(err as Error).message}`);
+    } catch {
+      this.logger.warn('Storage signing failed');
       return null;
     }
   }
 
-  /** Best-effort hard delete for account-deletion requests. */
+  /** Exact object keys, bounded batches. Failure must be retried by the outbox. */
   async remove(bucket: string, paths: string[]): Promise<void> {
-    if (!this.configured || !paths.length) return;
-    await Promise.all(
-      paths.map(async (path) => {
-        const res = await fetch(
-          `${this.env.SUPABASE_URL}/storage/v1/object/${bucket}/${encodePath(path)}`,
-          { method: 'DELETE', headers: this.headers },
-        ).catch(() => null);
-        if (!res?.ok && res?.status !== 404)
-          this.logger.warn(`deleting ${bucket}/${path} failed: ${res?.status}`);
-      }),
-    );
+    if (!paths.length) return;
+    if (!this.configured) throw new Error('Storage cleanup is not configured');
+    for (let i = 0; i < paths.length; i += 100) {
+      const response = await fetch(`${this.env.SUPABASE_URL}/storage/v1/object/${bucket}`, {
+        method: 'DELETE',
+        signal: AbortSignal.timeout(8_000),
+        redirect: 'error',
+        headers: { ...this.headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prefixes: paths.slice(i, i + 100) }),
+      });
+      if (!response.ok) throw new Error('Storage cleanup was not confirmed');
+    }
   }
 }
 

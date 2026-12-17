@@ -81,21 +81,29 @@ export class OrdersJobs implements OnModuleInit {
 
     const pending = await this.db
       .selectFrom('payments')
-      .select(['provider_order_id', 'amount_paise'])
+      .select(['provider_order_id', 'provider', 'amount_paise'])
       .where('order_id', '=', orderId)
       .where('status', '=', 'pending')
       .executeTakeFirst();
     if (pending) {
+      if (pending.provider !== this.provider.name) {
+        this.logger.error('Payment expiry deferred: provider mismatch');
+        return;
+      }
       let captured: Awaited<ReturnType<PaymentProvider['findCapturedPayment']>>;
       try {
         captured = await this.provider.findCapturedPayment(pending.provider_order_id);
-      } catch (err) {
+      } catch {
         // Gateway unreachable: leave the order pending and let the watchdog try
         // again rather than declaring a possibly-paid order failed.
-        this.logger.warn(`payment expiry reconciliation deferred for ${orderId}: ${(err as Error).message}`);
+        this.logger.warn('Payment expiry reconciliation deferred: gateway unavailable');
         return;
       }
       if (captured) {
+        if (captured.amountPaise !== pending.amount_paise) {
+          this.logger.error('Payment expiry deferred: gateway amount mismatch; reconciliation required');
+          return;
+        }
         await this.db
           .transaction()
           .execute((tx) =>
@@ -103,7 +111,7 @@ export class OrdersJobs implements OnModuleInit {
               providerOrderId: pending.provider_order_id,
               providerPaymentId: captured!.providerPaymentId,
               method: captured!.method,
-              amountPaise: pending.amount_paise,
+              amountPaise: captured!.amountPaise,
             }),
           );
         return;

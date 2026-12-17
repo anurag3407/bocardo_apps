@@ -46,7 +46,7 @@ export function Button({ title, kind = 'primary', loading, disabled, size = 'md'
         <>
           <View style={styles.content}>
             {icon ? <Icon name={icon} size={size === 'sm' ? 16 : 18} color={fg} /> : null}
-            <Text variant="label" color={fg} style={[size !== 'sm' && { fontSize: 15 }, size === 'lg' && { fontSize: 16, fontWeight: '700' }]} numberOfLines={1}>
+            <Text variant="label" color={fg} style={[styles.label, size !== 'sm' && { fontSize: 15 }, size === 'lg' && { fontSize: 16, fontWeight: '700', lineHeight: 21 }]}>
               {title}
             </Text>
           </View>
@@ -63,7 +63,8 @@ export function Button({ title, kind = 'primary', loading, disabled, size = 'md'
 }
 
 const styles = StyleSheet.create({
-  base: { alignItems: 'center', justifyContent: 'center', flexDirection: 'row' },
+  base: { paddingVertical: spacing.sm, alignItems: 'center', justifyContent: 'center', flexDirection: 'row' },
   split: { justifyContent: 'space-between' },
-  content: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  label: { flexShrink: 1, textAlign: 'center' },
+  content: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
 });

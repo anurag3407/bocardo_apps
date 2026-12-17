@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger, OnApplicationShutdown } from '@nestjs/common';
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { PostHog } from 'posthog-node';
 import { ENV, type Env } from '../../config/env';
 import { DB, type Db } from '../../infra/database/database';
@@ -18,6 +18,17 @@ export interface CaptureInput {
 
 const CONSENT_TTL_MS = 5 * 60_000;
 
+// Only event facts can leave the service. Never include free-form cancellation
+// text or a different person's identifier, even when the customer opted in.
+const metricKeys = new Set([
+  'from_status', 'to_status', 'actor_type', 'payment_method', 'payment_status', 'item_count',
+  'distance_km', 'item_total', 'delivery_fee', 'packaging_fee', 'platform_fee', 'tax', 'discount',
+  'tip', 'order_total', 'revenue', 'currency', 'is_first_order', 'prep_minutes_quoted', 'accept_seconds',
+  'prep_seconds', 'pickup_wait_seconds', 'ride_seconds', 'total_delivery_seconds', 'late_by_seconds',
+  'cancelled_by', 'seconds_since_placed', 'restaurant_rating', 'rider_rating', 'has_comment',
+  'app', 'category', 'attachments',
+]);
+
 /**
  * Server-side product analytics (PostHog). Business facts (orders, money, dispatch) are captured
  * here rather than in the apps, so they are complete and cannot be blocked or faked.
@@ -30,7 +41,9 @@ const CONSENT_TTL_MS = 5 * 60_000;
 export class AnalyticsService implements OnApplicationShutdown {
   private readonly logger = new Logger(AnalyticsService.name);
   private readonly client: PostHog | null;
-  private readonly consentCache = new Map<string, { value: boolean; expires: number }>();
+  private readonly deniedUntil = new Map<string, number>();
+  private readonly policyVersion: string;
+  private readonly secret: string;
   private readonly environment: string;
 
   constructor(
@@ -38,6 +51,8 @@ export class AnalyticsService implements OnApplicationShutdown {
     @Inject(DB) private readonly db: Db,
   ) {
     this.environment = env.SENTRY_ENVIRONMENT ?? env.NODE_ENV;
+    this.policyVersion = env.CONSENT_POLICY_VERSION;
+    this.secret = env.APP_SECRET;
     this.client =
       env.POSTHOG_API_KEY && !process.env.OPENAPI_ONLY
         ? new PostHog(env.POSTHOG_API_KEY, {
@@ -60,20 +75,20 @@ export class AnalyticsService implements OnApplicationShutdown {
     try {
       const linked = input.userId ? await this.hasConsent(input.userId) : false;
       this.client.capture({
-        distinctId: linked ? input.userId! : `anon:${input.subjectId}`,
+        distinctId: linked ? input.userId! : `anon:${createHmac('sha256', this.secret).update('metrics:' + input.subjectId).digest('hex')}`,
         event: input.event,
         timestamp: input.timestamp,
         uuid: input.dedupeKey ? stableUuid(input.dedupeKey) : undefined,
         properties: {
-          ...input.properties,
+          ...Object.fromEntries(Object.entries(input.properties ?? {}).filter(([key]) => metricKeys.has(key))),
           source: 'server',
           environment: this.environment,
           ...(linked ? {} : { $process_person_profile: false }),
         },
       });
-    } catch (err) {
+    } catch {
       // analytics must never break the caller (outbox handlers retry on throw)
-      this.logger.debug(`capture ${input.event} failed: ${(err as Error).message}`);
+      this.logger.debug('Analytics capture failed');
     }
   }
 
@@ -83,29 +98,34 @@ export class AnalyticsService implements OnApplicationShutdown {
     try {
       if (!(await this.hasConsent(userId))) return;
       this.client.identify({ distinctId: userId, properties: { $set: properties } });
-    } catch (err) {
-      this.logger.debug(`identify failed: ${(err as Error).message}`);
+    } catch {
+      this.logger.debug('Analytics identification failed');
     }
   }
 
   /** Called when someone answers the consent prompt, so the next event already respects it. */
   rememberConsent(userId: string, value: boolean) {
-    this.consentCache.set(userId, { value, expires: Date.now() + CONSENT_TTL_MS });
+    // Never cache a positive: an opt-out on another replica must take effect immediately.
+    if (value) {
+      this.deniedUntil.delete(userId);
+      return;
+    }
+    if (this.deniedUntil.size >= 50_000) this.deniedUntil.clear();
+    this.deniedUntil.set(userId, Date.now() + CONSENT_TTL_MS);
   }
 
   async hasConsent(userId: string): Promise<boolean> {
-    const hit = this.consentCache.get(userId);
-    if (hit && hit.expires > Date.now()) return hit.value;
+    if ((this.deniedUntil.get(userId) ?? 0) > Date.now()) return false;
     const row = await this.db
       .selectFrom('profiles')
-      .select('analytics_consent')
+      .select(['analytics_consent', 'consent_policy_version', 'is_blocked', 'deleted_at'])
       .where('id', '=', userId)
       .executeTakeFirst()
       .catch(() => undefined);
-    const value = row?.analytics_consent === true;
-    if (this.consentCache.size > 50_000) this.consentCache.clear();
-    this.consentCache.set(userId, { value, expires: Date.now() + CONSENT_TTL_MS });
-    return value;
+    const allowed = row?.analytics_consent === true && row.consent_policy_version === this.policyVersion &&
+      row.is_blocked === false && row.deleted_at === null;
+    if (!allowed) this.rememberConsent(userId, false);
+    return allowed;
   }
 
   async onApplicationShutdown() {

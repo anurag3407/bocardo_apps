@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Alert, Pressable, StyleSheet, View } from 'react-native';
 import { errorMessage } from '@/core/api/api-error';
 import { feedbackCreateTicket } from '@/core/api/generated/feedback/feedback';
@@ -21,9 +21,11 @@ export function NewTicketScreen() {
   const [category, setCategory] = useState<CreateTicketDtoCategory | null>(null);
   const [description, setDescription] = useState('');
   const [sending, setSending] = useState(false);
+  const inFlight = useRef(false);
 
   const submit = async () => {
-    if (!category) return;
+    if (!category || inFlight.current) return;
+    inFlight.current = true;
     setSending(true);
     try {
       await feedbackCreateTicket({
@@ -39,6 +41,7 @@ export function NewTicketScreen() {
     } catch (e) {
       Alert.alert('Could not submit', errorMessage(e));
     } finally {
+      inFlight.current = false;
       setSending(false);
     }
   };

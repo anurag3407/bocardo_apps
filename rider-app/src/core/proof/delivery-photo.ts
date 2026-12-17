@@ -6,6 +6,7 @@ const BUCKET = 'delivery-proofs';
 
 export interface DoorstepDraft {
   uri: string;
+  path?: string;
   lat?: number;
   lng?: number;
 }
@@ -29,7 +30,9 @@ export async function loadDoorstepDraft(
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as DoorstepDraft;
-    return typeof parsed?.uri === 'string' ? parsed : null;
+    if (typeof parsed?.uri !== 'string' || !/^(file|content):\/\//.test(parsed.uri)) return null;
+    if (parsed.path && !parsed.path.startsWith(riderId + '/' + orderId + '/')) return null;
+    return parsed;
   } catch {
     return null;
   }
@@ -59,7 +62,9 @@ export async function captureDoorstepPhoto(): Promise<string | null> {
  */
 export async function uploadDoorstepPhoto(riderId: string, orderId: string, uri: string): Promise<string> {
   const path = `${riderId}/${orderId}/${Date.now()}.jpg`;
+  if (!/^(file|content):\/\//.test(uri)) throw new Error('Please retake the photo.');
   const body = await (await fetch(uri)).arrayBuffer();
+  if (!body.byteLength) throw new Error('The photo was empty. Please retake it.');
   const { error } = await supabase.storage.from(BUCKET).upload(path, body, { contentType: 'image/jpeg', upsert: false });
   if (error) throw new Error(`Photo upload failed: ${error.message}`);
   return path;

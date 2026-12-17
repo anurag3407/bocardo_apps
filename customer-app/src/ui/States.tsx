@@ -1,26 +1,33 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Animated, Pressable, StyleSheet, View, type DimensionValue, type StyleProp, type ViewStyle } from 'react-native';
+import { Art, type ArtName } from './Art';
+import { useMotion } from './Brand';
+import { Animated, Pressable, StyleSheet, View, type DimensionValue, type StyleProp, type ViewStyle } from 'react-native';
 import { Button } from './Button';
 import { Icon, IconBadge, type IconName } from './Icon';
 import { Text } from './Text';
 import { radius, spacing, useTheme } from './theme';
 
 export function Loading({ label }: { label?: string }) {
-  const t = useTheme();
   return (
-    <View style={styles.center}>
-      <ActivityIndicator color={t.brand} size="large" />
-      {label ? <Text muted>{label}</Text> : null}
+    <View style={styles.center} accessible accessibilityRole="progressbar" accessibilityLabel={label ?? 'Loading'} accessibilityState={{ busy: true }}>
+      <Art name="cloche" size={74} motion="loading" />
+      <Text variant="subheading" muted>{label ?? 'Loading…'}</Text>
     </View>
   );
 }
 
 export function EmptyState({ title, message, action, icon = 'fast-food-outline' }: { title: string; message?: string; action?: { label: string; onPress: () => void }; icon?: IconName }) {
   const t = useTheme();
+  const artwork: Partial<Record<IconName, ArtName>> = {
+    'bag-handle-outline': 'bag', 'receipt-outline': 'bag', 'map-outline': 'scooter',
+    'pricetag-outline': 'ticket', 'fast-food-outline': 'cloche', 'leaf-outline': 'salad',
+    'search-outline': 'cloche', 'funnel-outline': 'cloche',
+  };
+  const art = artwork[icon];
   return (
     <View style={styles.center}>
       <View style={[styles.halo, { backgroundColor: t.skySoft }]}>
-        <IconBadge name={icon} size={72} background={t.brandSoft} />
+        {art ? <Art name={art} motion="pop" size={72} /> : <IconBadge name={icon} size={72} background={t.brandSoft} />}
       </View>
       <View style={{ gap: spacing.xs, alignItems: 'center' }}>
         <Text variant="heading" center>{title}</Text>
@@ -113,18 +120,20 @@ export function ListItem({
 /** Pulsing placeholder block shown while content loads. */
 export function Skeleton({ width = '100%', height = 16, radius: r = radius.sm, style }: { width?: DimensionValue; height?: number; radius?: number; style?: ViewStyle }) {
   const t = useTheme();
+  const motion = useMotion();
   const [pulse] = useState(() => new Animated.Value(0.5));
   useEffect(() => {
+    if (!motion) return;
     const loop = Animated.loop(
       Animated.sequence([
-        Animated.timing(pulse, { toValue: 1, duration: 650, useNativeDriver: true }),
-        Animated.timing(pulse, { toValue: 0.5, duration: 650, useNativeDriver: true }),
-      ]),
+        Animated.timing(pulse, { toValue: 1, duration: 650, useNativeDriver: true, isInteraction: false }),
+        Animated.timing(pulse, { toValue: 0.5, duration: 650, useNativeDriver: true, isInteraction: false }),
+      ]), { iterations: 5 },
     );
     loop.start();
     return () => loop.stop();
-  }, [pulse]);
-  return <Animated.View style={[{ width, height, borderRadius: r, backgroundColor: t.surface, opacity: pulse }, style]} />;
+  }, [motion, pulse]);
+  return <Animated.View style={[{ width, height, borderRadius: r, backgroundColor: t.border, opacity: motion ? pulse : 1 }, style]} />;
 }
 
 const styles = StyleSheet.create({

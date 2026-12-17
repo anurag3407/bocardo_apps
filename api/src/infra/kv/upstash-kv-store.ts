@@ -32,6 +32,19 @@ export class UpstashKvStore implements KvStore {
     return res === 'OK';
   }
 
+  async finishLease(key: string, claim: object, result?: { value: object; ttlSeconds: number }) {
+    // Upstash's default serializer stores plain objects as JSON. CAS the claim
+    // including its nonce so a late handler can't overwrite a subsequent claim.
+    const changed = await this.redis.eval(
+      `if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+       if ARGV[2] == '' then return redis.call('DEL', KEYS[1]) end
+       redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])
+       return 1`,
+      [key], [JSON.stringify(claim), result ? JSON.stringify(result.value) : '', result?.ttlSeconds ?? 0],
+    );
+    return changed === 1;
+  }
+
   async del(...keys: string[]) {
     if (keys.length) await this.redis.del(...keys);
   }

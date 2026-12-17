@@ -43,7 +43,13 @@ export class AdminOpsService {
     const [active, todayStats, riders, restaurants, tickets, otp] = await Promise.all([
       this.db
         .selectFrom('orders')
-        .select(['status', (eb) => eb.fn.countAll<number>().as('n')])
+        .select([
+          'status',
+          (eb) => eb.fn.countAll<number>().as('n'),
+          sql<number>`count(*) filter (where dispatch_status = 'FAILED' and status in ('ACCEPTED', 'READY'))`.as(
+            'dispatch_failed',
+          ),
+        ])
         .where('status', 'in', ACTIVE_ORDER_STATUSES)
         .$if(!!cityId, (q) => q.where('city_id', '=', cityId!))
         .groupBy('status')
@@ -53,18 +59,18 @@ export class AdminOpsService {
         .select([
           (eb) => eb.fn.countAll<number>().as('orders'),
           sql<number>`count(*) filter (where status = 'DELIVERED')`.as('delivered'),
-          sql<number>`count(*) filter (where status in ('CANCELLED', 'REJECTED'))`.as('cancelled'),
+          sql<number>`count(*) filter (where status in ('CANCELLED', 'REJECTED', 'UNDELIVERED'))`.as(
+            'cancelled',
+          ),
           sql<number>`coalesce(sum(total_paise) filter (where status = 'DELIVERED'), 0)`.as('gmv'),
           sql<
             number | null
           >`avg(extract(epoch from (delivered_at - placed_at)) / 60) filter (where status = 'DELIVERED')`.as(
             'avg_minutes',
           ),
-          sql<number>`count(*) filter (where dispatch_status = 'FAILED' and status in ('ACCEPTED', 'READY'))`.as(
-            'dispatch_failed',
-          ),
         ])
         .where('created_at', '>=', today)
+        .where('status', 'not in', ['PAYMENT_PENDING', 'PAYMENT_FAILED'])
         .$if(!!cityId, (q) => q.where('city_id', '=', cityId!))
         .executeTakeFirstOrThrow(),
       this.db
@@ -116,7 +122,7 @@ export class AdminOpsService {
       ridersOnline: Number(riders.online),
       ridersBusy: Number(riders.busy),
       restaurantsOpen: Number(restaurants.open),
-      dispatchFailed: Number(todayStats.dispatch_failed),
+      dispatchFailed: active.reduce((sum, row) => sum + Number(row.dispatch_failed), 0),
       pendingRestaurants: Number(restaurants.pending),
       pendingRiders: Number(riders.pending),
       openTickets: Number(tickets.n),
@@ -209,6 +215,10 @@ export class AdminOpsService {
         'o.total_paise',
         'o.payment_method',
         'o.created_at',
+        // A JS Date drops microseconds; keep the original database precision for paging.
+        sql<string>`to_char(o.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`.as(
+          'page_at',
+        ),
         'o.delivered_at',
         'r.id as restaurant_id',
         'r.name as restaurant_name',
@@ -224,6 +234,7 @@ export class AdminOpsService {
         ),
       ])
       .orderBy('o.created_at', 'desc')
+      .orderBy('o.id', 'desc')
       .limit(q.limit + 1);
 
     const statusFilter: Record<AdminOrdersQueryDto['status'], OrderStatus[] | null> = {
@@ -240,15 +251,30 @@ export class AdminOpsService {
     if (q.riderId) query = query.where('o.rider_id', '=', q.riderId);
     if (q.cityId) query = query.where('o.city_id', '=', q.cityId);
     if (q.q) {
-      const term = q.q.toUpperCase();
-      query = query.where((eb) =>
-        eb.or([
-          eb('o.short_code', '=', term),
-          eb('c.phone', 'like', `%${q.q!.replace(/\D/g, '')}%`),
-        ]),
-      );
+      const term = q.q.toUpperCase().replace(/^#/, '');
+      const digits = term.replace(/\D/g, '');
+      // Never translate an alphanumeric code into a phone search for "%%".
+      query =
+        /^[\d+() -]+$/.test(term) && digits.length >= 4
+          ? query.where((eb) =>
+              eb.or([eb('o.short_code', '=', term), eb('c.phone', 'like', `%${digits}%`)]),
+            )
+          : query.where('o.short_code', '=', term);
     }
-    if (q.cursor) query = query.where('o.created_at', '<', new Date(q.cursor));
+    if (q.cursor) {
+      const [at, id, ...extra] = q.cursor.split('|');
+      if (
+        extra.length ||
+        !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/.test(at) ||
+        !Number.isFinite(Date.parse(at)) ||
+        (id !== undefined && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id))
+      ) {
+        throw AppError.badRequest('INVALID_CURSOR', 'Choose the first page and try again.');
+      }
+      query = id
+        ? query.where(sql<boolean>`(o.created_at, o.id) < (${at}::timestamptz, ${id}::uuid)`)
+        : query.where('o.created_at', '<', new Date(at));
+    }
 
     const rows = await query.execute();
     const page = rows.slice(0, q.limit);
@@ -269,7 +295,10 @@ export class AdminOpsService {
         customerPhone: r.customer_phone,
         riderName: r.rider_name,
       })),
-      nextCursor: rows.length > q.limit ? page[page.length - 1].created_at.toISOString() : null,
+      nextCursor:
+        rows.length > q.limit
+          ? `${page[page.length - 1].page_at}|${page[page.length - 1].id}`
+          : null,
     };
   }
 

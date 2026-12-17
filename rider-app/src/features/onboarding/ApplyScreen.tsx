@@ -1,3 +1,4 @@
+import { AccountPrivacy } from '@/features/shell/AccountPrivacy';
 import { useState } from 'react';
 import { Alert, Pressable, StyleSheet, View } from 'react-native';
 import { errorMessage } from '@/core/api/api-error';
@@ -881,6 +882,7 @@ export function ApplyScreen({ initialProfile, onComplete, onCancel }: ApplyScree
           </Pressable>
         </Card>
       )}
+      <AccountPrivacy blocked={submitting ? 'Wait for your application to finish saving.' : undefined} />
     </Screen>
   );
 }

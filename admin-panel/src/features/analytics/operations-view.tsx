@@ -2,21 +2,25 @@
 
 import clsx from 'clsx';
 import { Bike, ChefHat, Clock, Send, Timer, TriangleAlert } from 'lucide-react';
-import { Card, ErrorNote } from '@/components/ui';
+import { Card } from '@/components/ui';
 import { BarChart, ChartSkeleton, EmptyChart, Funnel, intensity, KpiSkeleton, KpiTile, LineChart, Meter, RankBars, SegmentedBar } from '@/components/ui/charts';
 import { useAdminInsightsAnalyticsOperations } from '@/core/api/generated/admin/admin';
 import type { OpsAnalyticsDto } from '@/core/api/generated/model';
 import { compactRupees, humanize, mins, pct, shortDate, weekdayDate } from '@/lib/format';
+import { asOf, denied, ReportNotice } from './report-state';
 import { InsightList, SectionTitle, useAnalyticsScope } from './scope';
 
 export function OperationsView() {
   const { params } = useAnalyticsScope();
-  const q = useAdminInsightsAnalyticsOperations(params, { query: { staleTime: 60_000, placeholderData: (prev) => prev } });
-  const o = q.data;
+  const q = useAdminInsightsAnalyticsOperations(params, { query: { staleTime: 60_000, refetchInterval: 180_000 } });
+  const o = denied(q.error) ? undefined : q.data;
+  const notice = <ReportNotice offline={q.isPaused} error={q.error} cached={!!o} retry={() => void q.refetch()} />;
+  if (!o && !q.isLoading) return notice;
 
   return (
     <div className={clsx('flex flex-col gap-8 transition-opacity', q.isFetching && o && 'opacity-70')}>
-      <ErrorNote error={q.error} />
+      {notice}
+      {q.dataUpdatedAt > 0 && <p className="text-xs text-muted">Last checked {asOf(q.dataUpdatedAt)}</p>}
       {o ? <Kpis o={o} /> : (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
           {Array.from({ length: 6 }, (_, i) => <KpiSkeleton key={i} spark={false} />)}
@@ -26,7 +30,7 @@ export function OperationsView() {
       {o ? (
         <>
           <div className="grid gap-4 xl:grid-cols-2">
-            <Card title="Order pipeline" actions={<span className="text-xs text-muted">Step-to-step conversion</span>}>
+            <Card title="Order pipeline" actions={<span className="text-xs text-muted">Orders reaching each step</span>}>
               <Funnel steps={o.funnel.map((f) => ({ label: f.label, value: f.orders }))} />
             </Card>
             <Card title="Where the time goes" actions={<span className="text-xs text-muted">Median minutes per step</span>}>
@@ -119,13 +123,13 @@ function Kpis({ o }: { o: OpsAnalyticsDto }) {
   const onTime = o.sla.deliveredWithEta ? o.sla.onTimeRate : null;
   return (
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
-      <KpiTile label="Median delivery" icon={<Clock />} value={mins(o.stages.total.p50)} hint={`1 in 10 over ${mins(o.stages.total.p90)}`} />
+      <KpiTile label="Median delivery" icon={<Clock />} value={mins(o.stages.total.p50)} hint={o.stages.total.p90 !== null ? `9 in 10 within ${mins(o.stages.total.p90)}` : 'No delivery times yet'} />
       <KpiTile
         label="On time"
         icon={<Timer />}
         value={pct(onTime, 0)}
         tone={onTime === null ? undefined : onTime < 0.75 ? 'danger' : onTime < 0.9 ? 'warning' : 'success'}
-        hint={o.sla.lateP90Minutes !== null ? `Late ones run ${o.sla.lateP90Minutes} min over (p90)` : 'Against the checkout ETA'}
+        hint={o.sla.lateP90Minutes !== null ? `9 in 10 late orders within ${o.sla.lateP90Minutes} min of estimate` : 'Compared with the promised time'}
       />
       <KpiTile
         label="Prep overruns"
@@ -147,7 +151,7 @@ function Kpis({ o }: { o: OpsAnalyticsDto }) {
         icon={<TriangleAlert />}
         value={o.dispatch.failedOrders}
         tone={o.dispatch.failedOrders >= 5 ? 'danger' : o.dispatch.failedOrders > 0 ? 'warning' : undefined}
-        hint="Dispatch gave up"
+        hint="No available rider accepted"
         href="/orders?status=failed_dispatch"
       />
     </div>
@@ -249,8 +253,8 @@ function Zones({ o }: { o: OpsAnalyticsDto }) {
               <tr>
                 <th className="px-4 py-2.5 font-semibold">Zone</th>
                 <th className="px-4 py-2.5 text-right font-semibold">Orders</th>
-                <th className="px-4 py-2.5 text-right font-semibold">GMV</th>
-                <th className="px-4 py-2.5 text-right font-semibold">AOV</th>
+                <th className="px-4 py-2.5 text-right font-semibold">Sales</th>
+                <th className="px-4 py-2.5 text-right font-semibold">Average basket</th>
                 <th className="px-4 py-2.5 text-right font-semibold">Lost</th>
                 <th className="px-4 py-2.5 text-right font-semibold">Median delivery</th>
                 <th className="w-48 px-4 py-2.5 font-semibold">On time</th>

@@ -1,18 +1,16 @@
 'use client';
 
-import { useMemo } from 'react';
-import { useAdminInsightsAccess } from '@/core/api/generated/admin/admin';
-import { fallbackCan, type Permission } from './claims';
+import { createContext, useContext } from 'react';
+import type { AccessMatrixDto } from '@/core/api/generated/model';
+import type { Permission } from './claims';
 import { useAdmin } from './use-admin';
 
-/** What the signed-in admin may do. Mirrors the API's checks so the UI only offers what works. */
-export function useAccess() {
-  const { claims, role } = useAdmin();
-  const access = useAdminInsightsAccess({ query: { enabled: !!claims, staleTime: 5 * 60_000, retry: 1 } });
-  const granted = useMemo(() => new Set(access.data?.me.permissions ?? []), [access.data]);
-  // the server's view of the role wins: it reflects a role change before the token refreshes
-  const liveRole = access.data?.me.role ?? role;
+export const AdminPermissions = createContext<AccessMatrixDto | undefined>(undefined);
 
-  const can = (permission: Permission) => (access.data ? granted.has(permission) : fallbackCan(liveRole, permission));
-  return { claims, role: liveRole, can, matrix: access.data, ready: !!claims };
+/** Access is verified once at the console boundary. Never grant from an old browser token. */
+export function useAccess() {
+  const { claims } = useAdmin();
+  const matrix = useContext(AdminPermissions);
+  const can = (permission: Permission) => matrix?.me.permissions.includes(permission) ?? false;
+  return { claims, role: matrix?.me.role ?? null, can, matrix, ready: !!claims && !!matrix };
 }

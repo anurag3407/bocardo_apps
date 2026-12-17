@@ -15,7 +15,7 @@ export class JobsController {
 
   constructor(
     private readonly registry: JobRegistry,
-    @Inject(ENV) env: Env,
+    @Inject(ENV) private readonly env: Env,
   ) {
     if (env.QSTASH_CURRENT_SIGNING_KEY && env.QSTASH_NEXT_SIGNING_KEY) {
       this.receiver = new Receiver({
@@ -33,7 +33,10 @@ export class JobsController {
     const signature = request.headers['upstash-signature'];
     const body = request.rawBody?.toString('utf8') ?? '';
     const valid = await this.receiver
-      .verify({ signature: String(signature ?? ''), body })
+      .verify({
+        signature: String(signature ?? ''), body,
+        url: `${this.env.API_PUBLIC_URL}/internal/jobs/${name}`,
+      })
       .catch(() => false);
     if (!valid) throw AppError.unauthorized('Invalid job signature');
     await this.registry.run(name, JSON.parse(body || '{}'));

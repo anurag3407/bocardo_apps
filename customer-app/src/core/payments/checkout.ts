@@ -38,7 +38,7 @@ export async function openCheckout(
   prefill: { name?: string | null; phone?: string | null; description: string },
 ): Promise<CheckoutResult> {
   if (session.provider === 'mock') {
-    // local development without Razorpay keys
+    if (!__DEV__) throw new Error('Online payments are unavailable. Choose another payment method.');
     return { providerOrderId: session.providerOrderId, providerPaymentId: `pay_mock_${Date.now()}`, signature: 'mock_ok' };
   }
   try {
@@ -50,7 +50,7 @@ export async function openCheckout(
       name: 'Bocardo',
       description: prefill.description,
       prefill: { name: prefill.name ?? undefined, contact: prefill.phone ?? undefined },
-      theme: { color: '#FF5A1F' },
+      theme: { color: '#0BDCFC' },
     })) as { razorpay_payment_id: string; razorpay_order_id: string; razorpay_signature: string };
     return { providerOrderId: res.razorpay_order_id, providerPaymentId: res.razorpay_payment_id, signature: res.razorpay_signature };
   } catch (err) {

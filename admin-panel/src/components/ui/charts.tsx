@@ -195,7 +195,7 @@ export function LineChart({
       {series.length > 1 ? <Legend className="mb-3" items={series.map((s) => ({ label: s.label, color: s.color ?? 'viz-1', dashed: s.dashed }))} /> : null}
       <div
         ref={ref}
-        className="relative outline-none"
+        className="relative rounded-lg focus-visible:ring-2 focus-visible:ring-brand"
         style={{ height }}
         tabIndex={0}
         aria-label={`${ariaLabel}. Use arrow keys to read values.`}
@@ -730,7 +730,7 @@ export function Delta({
   mode?: 'percent' | 'points';
   suffix?: string;
 }) {
-  if (current === null || previous === null || (mode === 'percent' && !previous)) {
+  if (current === null || previous === null || (mode === 'percent' && previous <= 0)) {
     return <span className="text-xs text-subtle">no prior data</span>;
   }
   const diff = mode === 'percent' ? ((current - previous) / previous) * 100 : (current - previous) * 100;
@@ -739,7 +739,7 @@ export function Delta({
   const good = up === goodWhenUp;
   const Icon = flat ? Minus : up ? ArrowUpRight : ArrowDownRight;
   return (
-    <span className="inline-flex items-center gap-1 text-xs">
+    <span className="inline-flex flex-wrap items-center gap-1 text-xs">
       <span className={clsx('inline-flex items-center gap-0.5 rounded-md px-1 py-0.5 font-semibold tabular-nums', flat ? 'bg-surface-2 text-muted' : good ? 'bg-success-soft text-success' : 'bg-danger-soft text-danger')}>
         <Icon className="size-3" aria-hidden />
         {Math.abs(diff).toFixed(1)}
@@ -776,7 +776,7 @@ export function KpiTile({
   const body = (
     <div
       className={clsx(
-        'group flex h-full flex-col gap-1 rounded-2xl border bg-surface p-4 shadow-card transition',
+        'group flex h-full min-w-0 flex-col gap-1 rounded-2xl border bg-surface p-4 shadow-card transition',
         tone === 'danger' ? 'border-danger/40' : tone === 'warning' ? 'border-warning/40' : 'border-border',
         href && 'hover:border-brand/40 hover:shadow-md',
       )}>
@@ -792,7 +792,7 @@ export function KpiTile({
           </span>
         ) : null}
       </div>
-      <div className={clsx('text-[26px] font-extrabold leading-tight tracking-tight', tone === 'danger' && 'text-danger')}>{value}</div>
+      <div className={clsx('break-words text-[clamp(1.25rem,2.1vw,1.625rem)] font-extrabold leading-tight tracking-tight', tone === 'danger' && 'text-danger')}>{value}</div>
       {delta ? <div>{delta}</div> : null}
       {hint ? <div className="text-xs text-muted">{hint}</div> : null}
       {spark && spark.length > 1 ? (
@@ -815,7 +815,7 @@ export function KpiSkeleton({ spark = true }: { spark?: boolean }) {
   return (
     <div className="flex flex-col gap-2 rounded-2xl border border-border bg-surface p-4 shadow-card">
       <div className="h-3.5 w-24 animate-pulse rounded bg-surface-2" />
-      <div className="h-7 w-28 animate-pulse rounded bg-surface-2" />
+      <div className="h-7 w-28 max-w-full animate-pulse rounded bg-surface-2" />
       <div className="h-3 w-20 animate-pulse rounded bg-surface-2" />
       {spark ? <div className="mt-2 h-9 animate-pulse rounded bg-surface-2" /> : null}
     </div>

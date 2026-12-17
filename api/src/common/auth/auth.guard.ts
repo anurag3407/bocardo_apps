@@ -1,4 +1,4 @@
-import { CanActivate, ExecutionContext, Inject, Injectable, Logger } from '@nestjs/common';
+import { CanActivate, ExecutionContext, Inject, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { FastifyRequest } from 'fastify';
 import { DB, type Db } from '../../infra/database/database';
@@ -10,8 +10,6 @@ import { TokenVerifier } from './token-verifier';
 /** Global guard: authenticates every route unless marked @Public(), then enforces @Roles/@AdminRoles. */
 @Injectable()
 export class AuthGuard implements CanActivate {
-  private readonly logger = new Logger(AuthGuard.name);
-
   constructor(
     private readonly reflector: Reflector,
     private readonly verifier: TokenVerifier,
@@ -26,8 +24,8 @@ export class AuthGuard implements CanActivate {
       const bearer = request.headers.authorization;
       if (optional && bearer?.startsWith('Bearer ')) {
         // a bad or expired token just means an anonymous (non-personalised) response
-        const user = await this.verifier.verify(bearer.slice('Bearer '.length)).catch(() => null);
-        if (user && !user.isBlocked) request.user = user;
+        const user = await this.authenticate(bearer.slice('Bearer '.length)).catch(() => null);
+        if (user) request.user = user;
       }
       return true;
     }
@@ -35,14 +33,7 @@ export class AuthGuard implements CanActivate {
     const header = request.headers.authorization;
     if (!header?.startsWith('Bearer ')) throw AppError.unauthorized();
 
-    let user: Awaited<ReturnType<TokenVerifier['verify']>>;
-    try {
-      user = await this.verifier.verify(header.slice('Bearer '.length));
-    } catch (err) {
-      this.logger.debug(`token rejected: ${(err as Error).message}`);
-      throw AppError.unauthorized('Session expired, please sign in again');
-    }
-    if (user.isBlocked) throw AppError.forbidden('This account has been blocked');
+    const user = await this.authenticate(header.slice('Bearer '.length));
     request.user = user;
 
     const roles = this.reflector.getAllAndOverride<AppRole[] | undefined>(ROLES, targets);
@@ -53,10 +44,6 @@ export class AuthGuard implements CanActivate {
       targets,
     );
     if (adminRoles) {
-      // The token's role can be up to an hour stale: a revoked or demoted admin must not keep
-      // access until it expires, so the live role wins (cached briefly per instance).
-      user.adminRole = await this.liveAdminRole(user.id, user.adminRole);
-      request.user = user;
       const isAdmin = user.roles.includes('admin') && user.adminRole !== null;
       const allowed =
         user.adminRole === 'super_admin' ||
@@ -66,30 +53,34 @@ export class AuthGuard implements CanActivate {
     return true;
   }
 
-  private async liveAdminRole(userId: string, tokenRole: AdminRole | null) {
-    const hit = liveRoleCache.get(userId);
-    if (hit && hit.expires > Date.now()) return hit.role;
-    try {
-      const row = await this.db
-        .selectFrom('profiles')
-        .select(['admin_role', 'is_blocked', 'roles'])
-        .where('id', '=', userId)
-        .executeTakeFirst();
-      const role =
-        row && !row.is_blocked && row.roles.includes('admin') ? (row.admin_role ?? null) : null;
-      liveRoleCache.set(userId, { role, expires: Date.now() + LIVE_ROLE_TTL_MS });
-      return role;
-    } catch {
-      // the database being briefly unreachable must not lock every admin out
-      return tokenRole;
-    }
+  /**
+   * A signed access token establishes identity, not continuing authorization. In
+   * particular, account deletion and role revocation must work across replicas
+   * without waiting for access tokens or in-process caches to expire.
+   */
+  private async authenticate(token: string): Promise<AuthUser> {
+    const verified = await this.verifier.verify(token).catch(() => {
+      throw AppError.unauthorized('Session expired, please sign in again');
+    });
+    if (verified.isBlocked) throw AppError.forbidden('This account has been blocked');
+    const profile = await this.db
+      .selectFrom('profiles')
+      .select(['admin_role', 'is_blocked', 'deleted_at', 'roles'])
+      .where('id', '=', verified.id)
+      .executeTakeFirst()
+      .catch(() => {
+        throw new AppError(503, 'ACCESS_UNAVAILABLE', 'Could not verify access. Please retry shortly.');
+      });
+    if (!profile || profile.deleted_at || profile.is_blocked)
+      throw AppError.forbidden('This account is not active');
+
+    const roles = verified.roles.filter((role) => profile.roles.includes(role));
+    return {
+      id: verified.id,
+      phone: verified.phone,
+      email: verified.email,
+      roles,
+      adminRole: roles.includes('admin') ? profile.admin_role : null,
+    };
   }
-}
-
-const LIVE_ROLE_TTL_MS = 30_000;
-const liveRoleCache = new Map<string, { role: AdminRole | null; expires: number }>();
-
-/** Called after an admin's role changes so this instance applies it immediately. */
-export function forgetAdminRole(userId: string) {
-  liveRoleCache.delete(userId);
 }

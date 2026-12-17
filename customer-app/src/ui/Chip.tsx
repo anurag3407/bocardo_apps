@@ -15,11 +15,11 @@ export function Chip({ label, active, onPress, icon, disabled }: { label: string
       hitSlop={6}
       style={({ pressed }) => [
         styles.chip,
-        { borderColor: active ? t.brand : t.border, backgroundColor: active ? t.brandSoft : t.surfaceRaised, opacity: disabled ? 0.4 : pressed ? 0.8 : 1 },
+        { borderColor: active ? t.ink : t.border, backgroundColor: active ? t.ink : t.surfaceRaised, opacity: disabled ? 0.4 : pressed ? 0.8 : 1 },
       ]}>
-      {icon ? <Icon name={icon} size={15} color={active ? t.brandText : t.textMuted} /> : null}
-      <Text variant="label" color={active ? t.brandText : t.text}>{label}</Text>
-      {active && !icon ? <Icon name="close" size={14} color={t.brandText} /> : null}
+      {icon ? <Icon name={icon} size={15} color={active ? t.lime : t.textMuted} /> : null}
+      <Text variant="label" color={active ? t.textInverse : t.text}>{label}</Text>
+      {active && !icon ? <Icon name="close" size={14} color={t.sky} /> : null}
     </Pressable>
   );
 }
@@ -54,7 +54,7 @@ export function Toggle({ value, onValueChange, disabled, tone = 'brand', accessi
 }
 
 const styles = StyleSheet.create({
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: spacing.md, paddingVertical: 7 },
+  chip: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: spacing.md, paddingVertical: 7 },
   segmented: { flexDirection: 'row', borderRadius: radius.md, padding: 3 },
   segment: { flex: 1, alignItems: 'center', paddingVertical: spacing.sm, borderRadius: radius.sm + 1 },
 });

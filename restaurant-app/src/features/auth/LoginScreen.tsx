@@ -14,6 +14,7 @@ export function LoginScreen({ headline = 'Food you love,\ndelivered fast', tag }
   const [phone, setPhone] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const sending = useRef(false);
 
   // the hero flexes to fill the screen, so without this the sheet stays under the keyboard
   useEffect(() => {
@@ -32,8 +33,10 @@ export function LoginScreen({ headline = 'Food you love,\ndelivered fast', tag }
   }, []);
 
   const submit = async () => {
+    if (sending.current) return;
     const normalized = normalizePhone(phone);
     if (!normalized) return setError('Enter a valid 10-digit mobile number');
+    sending.current = true;
     setError(null);
     setLoading(true);
     try {
@@ -42,6 +45,7 @@ export function LoginScreen({ headline = 'Food you love,\ndelivered fast', tag }
     } catch (e) {
       setError((e as Error).message);
     } finally {
+      sending.current = false;
       setLoading(false);
     }
   };
@@ -52,7 +56,7 @@ export function LoginScreen({ headline = 'Food you love,\ndelivered fast', tag }
       <StatusBar style="dark" />
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
         <ScrollView ref={scroll} contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled" bounces={false}>
-          <SafeAreaView edges={['top']} style={styles.hero}>
+          <SafeAreaView edges={['top', 'left', 'right']} style={styles.hero}>
             <Logo size={56} wordmark tag={tag} />
             <View style={{ gap: spacing.md }}>
               <Text variant="display" color={t.ink} style={{ fontSize: 36, lineHeight: 42 }}>{headline}</Text>
@@ -64,7 +68,7 @@ export function LoginScreen({ headline = 'Food you love,\ndelivered fast', tag }
             </View>
           </SafeAreaView>
 
-          <SafeAreaView edges={['bottom']} style={[styles.sheet, { backgroundColor: t.background }]}>
+          <SafeAreaView edges={['bottom', 'left', 'right']} style={[styles.sheet, { backgroundColor: t.background }]}>
             <View style={styles.divider}>
               <View style={[styles.rule, { backgroundColor: t.border }]} />
               <Text variant="label" muted>Log in or sign up</Text>
@@ -77,7 +81,8 @@ export function LoginScreen({ headline = 'Food you love,\ndelivered fast', tag }
               keyboardType="phone-pad"
               autoComplete="tel"
               textContentType="telephoneNumber"
-              maxLength={14}
+              maxLength={18}
+              editable={!loading}
               value={phone}
               onChangeText={(v) => {
                 setPhone(v);
@@ -92,18 +97,20 @@ export function LoginScreen({ headline = 'Food you love,\ndelivered fast', tag }
               {"By continuing, you agree to Bocardo's "}
               <Text
                 variant="caption"
-                color={t.brand}
+                color={t.brandText}
                 style={{ textDecorationLine: 'underline' }}
-                onPress={() => void Linking.openURL(`${env.webUrl}/terms`)}
+                accessibilityRole="link"
+                onPress={() => void Linking.openURL(`${env.webUrl}/terms`).catch(() => setError('Could not open the terms. Please try again.'))}
               >
                 Terms of Service
               </Text>
               {' and '}
               <Text
                 variant="caption"
-                color={t.brand}
+                color={t.brandText}
                 style={{ textDecorationLine: 'underline' }}
-                onPress={() => void Linking.openURL(`${env.webUrl}/privacy`)}
+                accessibilityRole="link"
+                onPress={() => void Linking.openURL(`${env.webUrl}/privacy`).catch(() => setError('Could not open the privacy policy. Please try again.'))}
               >
                 Privacy Policy
               </Text>

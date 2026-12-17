@@ -1,6 +1,5 @@
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import type { App } from 'firebase-admin/app';
-import { getAppCheck } from 'firebase-admin/app-check';
 import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
 import { sql } from 'kysely';
 import { createHmac } from 'node:crypto';
@@ -83,9 +82,7 @@ export class OtpService {
     }
     const human = await this.human.verify(input);
     if (!human.ok) {
-      this.logger.warn(
-        `otp ticket denied (${human.reason}) for ${mask(parsed.phone)} from ${input.ip}`,
-      );
+      this.logger.warn('OTP ticket denied by the attestation check');
       throw AppError.forbidden('Please update the app and try again');
     }
 
@@ -137,21 +134,16 @@ export class OtpService {
       if (!input.appCheckToken) {
         throw AppError.forbidden('App verification failed. Please update the app and try again.');
       }
-      try {
-        await getAppCheck(this.firebase).verifyToken(input.appCheckToken);
-      } catch (err) {
-        this.logger.warn(
-          `app check token rejected (${(err as Error).message}) from ${input.ip}`,
-        );
+      const attestation = await this.human.verify({ appCheckToken: input.appCheckToken });
+      if (!attestation.ok || attestation.via !== 'app_check')
         throw AppError.forbidden('App verification failed. Please update the app and try again.');
-      }
     }
 
     let decoded: DecodedIdToken;
     try {
       decoded = await getAuth(this.firebase).verifyIdToken(input.idToken, true);
-    } catch (err) {
-      this.logger.warn(`firebase phone token rejected: ${(err as Error).message}`);
+    } catch {
+      this.logger.warn('Firebase phone token rejected');
       throw AppError.unauthorized('Invalid or expired verification code');
     }
     if (decoded.firebase?.sign_in_provider !== 'phone') {
@@ -208,8 +200,7 @@ export class OtpService {
         `.execute(this.db);
         userId = retry.rows[0]?.id;
         if (!userId) {
-          const msg = await createRes.text().catch(() => String(createRes.status));
-          throw new Error(`supabase admin createUser failed: ${msg}`);
+          throw new Error(`supabase admin createUser failed: ${createRes.status}`);
         }
       }
     }
@@ -231,6 +222,7 @@ export class OtpService {
         access_token?: string;
         refresh_token?: string;
         error_description?: string;
+        error_code?: string;
         msg?: string;
       } | null;
       return { tokenRes, tokenBody };
@@ -242,7 +234,9 @@ export class OtpService {
     // (legacy account / unconfirmed phone, which GoTrue rejects with 400). Avoiding PUT
     // /admin/users on normal logins or transient 5xx/429 failures keeps active sessions
     // across Partner, Rider, and Customer apps valid.
-    if (tokenRes.status === 400 && userId) {
+    if (tokenRes.status === 400 && userId &&
+      (tokenBody?.error_code === 'invalid_credentials' || tokenBody?.error_code === 'phone_not_confirmed' ||
+       tokenBody?.error_description === 'Invalid login credentials')) {
       const updateRes = await fetch(`${this.env.SUPABASE_URL}/auth/v1/admin/users/${userId}`, {
         method: 'PUT',
         headers: adminHeaders,
@@ -250,15 +244,14 @@ export class OtpService {
         signal: AbortSignal.timeout(8000),
       });
       if (!updateRes.ok) {
-        const msg = await updateRes.text().catch(() => String(updateRes.status));
-        throw new Error(`supabase admin updateUser failed: ${msg}`);
+        throw new Error(`supabase admin updateUser failed: ${updateRes.status}`);
       }
       ({ tokenRes, tokenBody } = await grantSession());
     }
 
     if (!tokenRes.ok || !tokenBody?.access_token || !tokenBody.refresh_token) {
       throw new Error(
-        `supabase session grant failed: ${tokenBody?.error_description ?? tokenBody?.msg ?? tokenRes.status}`,
+        `supabase session grant failed: ${tokenRes.status}`,
       );
     }
 
@@ -283,7 +276,11 @@ export class OtpService {
       hourlyBudget: 5000,
     });
     const hour = Math.floor(Date.now() / 3_600_000);
-    const sends = await this.kv.incr(`otp:sms:${hour}`, 3600).catch(() => 0);
+    const sends = await this.kv.incr(`otp:sms:${hour}`, 3600).catch(() => null);
+    if (sends === null || !Number.isSafeInteger(sends) || !Number.isSafeInteger(cfg.hourlyBudget)) {
+      await this.log(digits, 'failed', 'SMS budget unavailable');
+      return { sent: false, reason: 'Login is temporarily busy. Please try again shortly.' };
+    }
     if (sends > cfg.hourlyBudget) {
       if (sends === cfg.hourlyBudget + 1) {
         this.logger.error(
@@ -305,9 +302,9 @@ export class OtpService {
       await this.sms.sendOtp(digits, otp);
       await this.log(digits, 'sent');
       return { sent: true };
-    } catch (err) {
-      await this.log(digits, 'failed', (err as Error).message);
-      throw err;
+    } catch {
+      await this.log(digits, 'failed', 'SMS provider did not confirm delivery');
+      throw new Error('SMS delivery failed');
     }
   }
 
@@ -320,12 +317,10 @@ export class OtpService {
       .insertInto('otp_send_log')
       .values({ phone, outcome, provider: this.sms.name, error: error ?? null })
       .execute()
-      .catch((e) => this.logger.warn(`otp log failed: ${e.message}`));
+      .catch(() => this.logger.warn('OTP log unavailable'));
   }
 
   get hookSecret() {
     return this.env.SUPABASE_SEND_SMS_HOOK_SECRET;
   }
 }
-
-const mask = (phone: string) => `${phone.slice(0, 4)}…${phone.slice(-2)}`;

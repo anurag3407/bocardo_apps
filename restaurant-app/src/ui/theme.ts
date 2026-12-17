@@ -11,10 +11,10 @@ import { usePreferences } from '@/core/preferences/preferences-store';
  *  - `sky` / `lime` / `sun` are the logo colors, used for hero areas and highlights with `ink` text
  */
 const palette = {
-  sky: '#6CDCF9',
-  lime: '#B4F55A',
-  sun: '#FFD452',
-  ink: '#0B1B26',
+  sky: '#0BDCFC',
+  lime: '#9EFD21',
+  sun: '#FFCC02',
+  ink: '#0A2028',
   brand: '#0677A8',
   rating: '#177A34',
   success: '#0B7A3F',

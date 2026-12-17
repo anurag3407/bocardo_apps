@@ -1,19 +1,20 @@
 import {
   CallHandler,
   ExecutionContext,
+  HttpException,
   Inject,
   Injectable,
   Logger,
   NestInterceptor,
 } from '@nestjs/common';
-import { createHash } from 'node:crypto';
-import { from, Observable, of, switchMap, tap, catchError, throwError } from 'rxjs';
+import { createHash, randomUUID } from 'node:crypto';
+import { Observable, of, concatMap, catchError } from 'rxjs';
 import { KV_STORE, type KvStore } from '../../infra/kv/kv-store';
 import { AppError } from '../errors/app-error';
 import type { AppRequest } from '../http/request-context';
 
 type Stored =
-  | { state: 'processing'; fingerprint: string }
+  | { state: 'processing'; fingerprint: string; nonce: string }
   | { state: 'done'; body: unknown; fingerprint: string };
 
 const PROCESSING_TTL_S = 180;
@@ -44,41 +45,37 @@ export class IdempotencyInterceptor implements NestInterceptor {
       .slice(0, 24);
     const storeKey = `idem:${request.user?.id ?? 'anon'}:${request.method}:${request.url}:${key}`;
 
-    let acquired: boolean;
-    try {
-      acquired = await this.kv.set(
-        storeKey,
-        { state: 'processing', fingerprint } satisfies Stored,
-        { ttlSeconds: PROCESSING_TTL_S, onlyIfAbsent: true },
-      );
-    } catch (err) {
-      // A cache outage must not take money/state mutations down.
-      this.logger.warn(`idempotency store unavailable, executing without replay: ${(err as Error).message}`);
-      return next.handle();
-    }
+    const unavailable = () => new AppError(
+      503, 'IDEMPOTENCY_UNAVAILABLE', 'Cannot safely confirm this request. Retry with the same key.',
+    );
+    const claim = { state: 'processing', fingerprint, nonce: randomUUID() } satisfies Stored;
+    const acquired = await this.kv.set(storeKey, claim, {
+      ttlSeconds: PROCESSING_TTL_S, onlyIfAbsent: true,
+    }).catch(() => { throw unavailable(); });
 
     if (acquired) {
       return next.handle().pipe(
-        tap((body) => {
-          void this.kv
-            .set(storeKey, { state: 'done', body, fingerprint } satisfies Stored, {
-              ttlSeconds: RESULT_TTL_S,
-            })
-            .catch(() => undefined);
+        catchError(async (err: unknown) => {
+          // Only definite client rejections can immediately release the claim.
+          // An unexpected failure may have happened after a database commit.
+          if (err instanceof HttpException && err.getStatus() < 500)
+            await this.kv.finishLease(storeKey, claim).catch(() => false);
+          throw err;
         }),
-        catchError((err) =>
-          from(this.kv.del(storeKey).catch(() => undefined)).pipe(
-            switchMap(() => throwError(() => err)),
-          ),
-        ),
+        concatMap(async (body) => {
+          const stored = await this.kv.finishLease(storeKey, claim, {
+            value: { state: 'done', body, fingerprint } satisfies Stored,
+            ttlSeconds: RESULT_TTL_S,
+          }).catch(() => false);
+          // Preserve the original success even if the cache failed after commit.
+          if (!stored) this.logger.warn('Replay cache unavailable after request completed');
+          return body;
+        }),
       );
     }
 
     const stored = await this.kv.get<Stored>(storeKey).catch(() => null);
-    if (!stored) {
-      // The claim expired or Redis lost it: fail open rather than blocking.
-      return next.handle();
-    }
+    if (!stored) throw unavailable();
     if (stored.state === 'done') {
       if (stored.fingerprint !== fingerprint)
         throw AppError.conflict(

@@ -1,10 +1,10 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { sendOtp, verifyOtp } from '@/core/auth/auth-actions';
 import { Button, Icon, IconButton, radius, Screen, spacing, Text, useTheme } from '@/ui';
 
-// Supabase allows one OTP per phone every 60 s; a shorter window just surfaces a 429.
+// Keep a single pending challenge. Autofill can fire before a manual verification tap.
 const RESEND_AFTER_S = 60;
 const LENGTH = 6;
 
@@ -14,6 +14,8 @@ export function VerifyScreen() {
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [resending, setResending] = useState(false);
+  const active = useRef(false);
   const [wait, setWait] = useState(RESEND_AFTER_S);
 
   useEffect(() => {
@@ -23,7 +25,8 @@ export function VerifyScreen() {
   }, [wait]);
 
   const verify = async (value = code) => {
-    if (value.length !== LENGTH) return;
+    if (value.length !== LENGTH || active.current) return;
+    active.current = true;
     setLoading(true);
     setError(null);
     try {
@@ -32,16 +35,25 @@ export function VerifyScreen() {
     } catch (e) {
       setError((e as Error).message || 'Invalid code');
     } finally {
+      active.current = false;
       setLoading(false);
     }
   };
 
   const resend = async () => {
-    setWait(RESEND_AFTER_S);
+    if (active.current || wait > 0) return;
+    active.current = true;
+    setCode('');
+    setError(null);
+    setResending(true);
     try {
       await sendOtp(phone);
+      setWait(RESEND_AFTER_S);
     } catch (e) {
       setError((e as Error).message);
+    } finally {
+      active.current = false;
+      setResending(false);
     }
   };
 
@@ -77,6 +89,7 @@ export function VerifyScreen() {
           })}
         </View>
         <TextInput
+          editable={!loading && !resending}
           value={code}
           onChangeText={(v) => {
             const digits = v.replace(/\D/g, '').slice(0, LENGTH);
@@ -88,7 +101,6 @@ export function VerifyScreen() {
           textContentType="oneTimeCode"
           autoComplete="sms-otp"
           autoFocus
-          maxLength={LENGTH}
           accessibilityLabel="Verification code"
           accessibilityHint={error ?? `Enter the ${LENGTH}-digit code we sent by SMS`}
           caretHidden
@@ -98,18 +110,18 @@ export function VerifyScreen() {
       {error ? (
         <View style={styles.error} accessibilityLiveRegion="polite">
           <Icon name="alert-circle" size={16} color={t.dangerText} />
-          <Text variant="label" color={t.dangerText}>{error}</Text>
+          <Text variant="label" style={{ flex: 1 }} color={t.dangerText}>{error}</Text>
         </View>
       ) : null}
 
-      <Button title="Verify" size="lg" loading={loading} disabled={code.length !== LENGTH} onPress={() => verify()} />
+      <Button title="Verify" size="lg" loading={loading} disabled={resending || code.length !== LENGTH} onPress={() => verify()} />
       <View style={styles.resend}>
         <Text muted>{"Didn't get it?"}</Text>
         {wait > 0 ? (
           <Text variant="label" subtle>Resend in 0:{String(wait).padStart(2, '0')}</Text>
         ) : (
-          <Pressable onPress={resend} hitSlop={8} accessibilityRole="button">
-            <Text variant="label" color={t.brandText}>Resend code</Text>
+          <Pressable disabled={loading || resending} onPress={resend} hitSlop={8} accessibilityRole="button">
+            <Text variant="label" color={t.brandText}>{resending ? 'Sending…' : 'Resend code'}</Text>
           </Pressable>
         )}
       </View>
@@ -123,5 +135,5 @@ const styles = StyleSheet.create({
   box: { flex: 1, aspectRatio: 0.85, maxWidth: 56, borderWidth: 1.5, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
   hidden: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, opacity: 0.02, color: 'transparent' },
   error: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  resend: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: spacing.xs },
+  resend: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: spacing.xs },
 });

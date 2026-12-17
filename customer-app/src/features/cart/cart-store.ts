@@ -1,31 +1,10 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import type { PaymentSession } from '@/core/payments/checkout';
+import { canClearAfterPayment, canIncrease, lineKey, type CartLine, type PendingCheckoutOrder } from './checkout-policy';
 import { jsonStorage } from '@/core/storage/kv';
 import { track } from '@/core/telemetry';
 
-export interface CartLine {
-  /** Same item + options merge into one line. */
-  key: string;
-  menuItemId: string;
-  name: string;
-  isVeg: boolean;
-  variantId: string | null;
-  variantName: string | null;
-  addonIds: string[];
-  addonNames: string[];
-  unitPricePaise: number;
-  quantity: number;
-}
-
-export interface PendingCheckoutOrder {
-  orderId: string;
-  shortCode: string;
-  quoteId: string;
-  customerNote: string;
-  paymentSession: PaymentSession;
-  createdAt: number;
-}
+export type { CartLine, PendingCheckoutOrder } from './checkout-policy';
 
 interface CartState {
   restaurantId: string | null;
@@ -35,6 +14,11 @@ interface CartState {
   tipPaise: number;
   /** Tracks an unpaid PAYMENT_PENDING order so cancelled checkouts can retry or be superseded atomically. */
   pendingOrder: PendingCheckoutOrder | null;
+  awaitingIds: string[];
+  markAwaiting: (id: string) => void;
+  unmarkAwaiting: (id: string) => void;
+  settlePayment: (id: string, placed: boolean) => void;
+  canAdd: (line: Omit<CartLine, 'key' | 'quantity'>) => boolean;
   /** Returns false if the cart holds another restaurant's items (UI asks to replace). */
   add: (restaurant: { id: string; name: string }, line: Omit<CartLine, 'key' | 'quantity'>, quantity?: number) => boolean;
   replaceWith: (restaurant: { id: string; name: string }, line: Omit<CartLine, 'key' | 'quantity'>) => void;
@@ -47,10 +31,9 @@ interface CartState {
   setCoupon: (code: string | null) => void;
   setTip: (paise: number) => void;
   setPendingOrder: (pending: PendingCheckoutOrder | null) => void;
+  clearBasket: () => void;
   clear: () => void;
 }
-
-const lineKey = (l: Pick<CartLine, 'menuItemId' | 'variantId' | 'addonIds'>) => [l.menuItemId, l.variantId ?? '-', [...l.addonIds].sort().join(',')].join('|');
 
 const empty = { restaurantId: null, restaurantName: null, lines: [], couponCode: null, tipPaise: 0, pendingOrder: null };
 
@@ -59,16 +42,29 @@ export const useCart = create<CartState>()(
   persist(
     (set, get) => ({
       ...empty,
+      awaitingIds: [],
+      markAwaiting: (id) => set((s) => ({ awaitingIds: [...s.awaitingIds.filter((v) => v !== id), id] })),
+      unmarkAwaiting: (id) => set((s) => ({ awaitingIds: s.awaitingIds.filter((v) => v !== id) })),
+      settlePayment: (id, placed) => {
+        const state = get();
+        const awaitingIds = state.awaitingIds.filter((v) => v !== id);
+        // An older order must not clear items the customer added in the meantime.
+        if (state.pendingOrder?.orderId !== id) return set({ awaitingIds });
+        const clear = canClearAfterPayment(state, state.pendingOrder, id, placed);
+        set({ ...(clear ? empty : { pendingOrder: null }), awaitingIds });
+      },
+      canAdd: (line) => canIncrease(get().lines, line),
       add: (restaurant, line, quantity = 1) => {
         const state = get();
         if (state.restaurantId && state.restaurantId !== restaurant.id && state.lines.length) return false;
+        if (!canIncrease(state.lines, line, quantity)) return false;
         const key = lineKey(line);
         const existing = state.lines.find((l) => l.key === key);
         set({
           restaurantId: restaurant.id,
           restaurantName: restaurant.name,
           lines: existing
-            ? state.lines.map((l) => (l.key === key ? { ...l, quantity: l.quantity + quantity, unitPricePaise: line.unitPricePaise } : l))
+            ? state.lines.map((l) => (l.key === key ? { ...l, ...line, quantity: l.quantity + quantity } : l))
             : [...state.lines, { ...line, key, quantity }],
         });
         track('item_added_to_cart', {
@@ -102,7 +98,9 @@ export const useCart = create<CartState>()(
       },
       setQuantity: (key, quantity) => {
         const line = get().lines.find((l) => l.key === key);
-        if (line && quantity !== line.quantity) {
+        if (!line || !Number.isInteger(quantity) || quantity === line.quantity) return;
+        if (quantity > line.quantity && !canIncrease(get().lines, line, quantity - line.quantity)) return;
+        if (quantity !== line.quantity) {
           track(quantity < line.quantity ? 'item_removed_from_cart' : 'item_quantity_increased', {
             restaurant_id: get().restaurantId,
             menu_item_id: line.menuItemId,
@@ -126,7 +124,8 @@ export const useCart = create<CartState>()(
         set({ tipPaise });
       },
       setPendingOrder: (pendingOrder) => set({ pendingOrder }),
-      clear: () => set({ ...empty }),
+      clearBasket: () => set({ ...empty }),
+      clear: () => set({ ...empty, awaitingIds: [] }),
     }),
     {
       name: 'bocardo-cart',
@@ -143,19 +142,26 @@ export const useCart = create<CartState>()(
                 typeof l.key === 'string' &&
                 typeof l.menuItemId === 'string' &&
                 typeof l.name === 'string' &&
-                typeof l.unitPricePaise === 'number' &&
-                typeof l.quantity === 'number' &&
-                Array.isArray(l.addonIds) &&
-                Array.isArray(l.addonNames),
+                Number.isSafeInteger(l.unitPricePaise) && l.unitPricePaise >= 0 &&
+                Number.isInteger(l.quantity) && l.quantity > 0 && l.quantity <= 50 &&
+                Array.isArray(l.addonIds) && l.addonIds.every((v) => typeof v === 'string') &&
+                Array.isArray(l.addonNames) && l.addonNames.every((v) => typeof v === 'string'),
             )
           : [];
-        const pending =
-          p.pendingOrder &&
-          typeof p.pendingOrder.orderId === 'string' &&
-          typeof p.pendingOrder.paymentSession?.providerOrderId === 'string'
-            ? p.pendingOrder
-            : null;
-        return { ...current, ...p, lines, pendingOrder: pending };
+        const prev = p.pendingOrder;
+        const pendingOrder = prev && typeof prev.orderId === 'string' && typeof prev.shortCode === 'string'
+          && typeof prev.quoteId === 'string' && Number.isFinite(prev.createdAt)
+          ? { orderId: prev.orderId, shortCode: prev.shortCode, quoteId: prev.quoteId, createdAt: prev.createdAt,
+              fingerprint: prev.fingerprint, basket: prev.basket }
+          : null;
+        const awaitingIds = Array.isArray(p.awaitingIds) ? p.awaitingIds.filter((id) => typeof id === 'string') : [];
+        if (!lines.length || typeof p.restaurantId !== 'string') return { ...current, awaitingIds };
+        return {
+          ...current, lines, pendingOrder, awaitingIds,
+          restaurantId: p.restaurantId, restaurantName: typeof p.restaurantName === 'string' ? p.restaurantName : null,
+          couponCode: typeof p.couponCode === 'string' ? p.couponCode : null,
+          tipPaise: typeof p.tipPaise === 'number' && Number.isInteger(p.tipPaise) && p.tipPaise >= 0 && p.tipPaise <= 50_000 ? p.tipPaise : 0,
+        };
       },
     },
   ),

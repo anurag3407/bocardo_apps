@@ -12,7 +12,7 @@ export function Button({ variant = 'primary', loading, className, children, disa
       {...rest}
       disabled={disabled || loading}
       className={clsx(
-        'inline-flex h-9 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3.5 text-sm font-semibold transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50',
+        'inline-flex min-h-10 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3.5 text-sm font-semibold transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50',
         {
           primary: 'bg-brand text-white shadow-sm hover:brightness-95',
           secondary: 'bg-brand-soft text-brand-text hover:brightness-95',
@@ -29,9 +29,9 @@ export function Button({ variant = 'primary', loading, className, children, disa
 
 export function Card({ title, actions, className, children }: { title?: ReactNode; actions?: ReactNode; className?: string; children: ReactNode }) {
   return (
-    <section className={clsx('rounded-2xl border border-border bg-surface p-5 shadow-card', className)}>
+    <section className={clsx('min-w-0 rounded-2xl border border-border bg-surface p-5 shadow-card', className)}>
       {title || actions ? (
-        <header className="mb-4 flex items-center justify-between gap-2">
+        <header className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-[15px] font-bold tracking-tight">{title}</h2>
           <div className="flex gap-2">{actions}</div>
         </header>
@@ -58,11 +58,11 @@ export function Badge({ tone = 'neutral', children }: { tone?: keyof typeof tone
   );
 }
 
-const field = 'h-9 rounded-lg border border-border bg-surface px-3 text-sm text-text outline-none transition placeholder:text-subtle hover:border-subtle focus:border-brand focus:ring-4 focus:ring-brand/15';
+const field = 'min-h-10 max-w-full rounded-lg border border-border bg-surface px-3 text-sm text-text outline-none transition placeholder:text-subtle hover:border-subtle focus:border-brand focus:ring-4 focus:ring-brand/15';
 
 export function Input({ label, className, ...rest }: InputHTMLAttributes<HTMLInputElement> & { label?: string }) {
   return (
-    <label className="flex flex-col gap-1.5 text-xs font-medium text-muted">
+    <label className="flex min-w-0 max-w-full flex-col gap-1.5 text-xs font-medium text-muted">
       {label}
       <input {...rest} className={clsx(field, className)} />
     </label>
@@ -71,7 +71,7 @@ export function Input({ label, className, ...rest }: InputHTMLAttributes<HTMLInp
 
 export function Textarea({ label, className, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement> & { label?: string }) {
   return (
-    <label className="flex flex-col gap-1.5 text-xs font-medium text-muted">
+    <label className="flex min-w-0 max-w-full flex-col gap-1.5 text-xs font-medium text-muted">
       {label}
       <textarea {...rest} className={clsx(field, 'h-auto py-2 font-mono', className)} />
     </label>
@@ -80,7 +80,7 @@ export function Textarea({ label, className, ...rest }: TextareaHTMLAttributes<H
 
 export function Select({ label, options, className, ...rest }: SelectHTMLAttributes<HTMLSelectElement> & { label?: string; options: { value: string; label: string }[] }) {
   return (
-    <label className="flex flex-col gap-1.5 text-xs font-medium text-muted">
+    <label className="flex min-w-0 max-w-full flex-col gap-1.5 text-xs font-medium text-muted">
       {label}
       <select {...rest} className={clsx(field, 'cursor-pointer pr-8', className)}>
         {options.map((o) => (
@@ -234,7 +234,7 @@ export function Logo({ size = 32, wordmark = true, className }: { size?: number;
   return (
     <span className={clsx('inline-flex items-center gap-2', className)}>
       {/* eslint-disable-next-line @next/next/no-img-element -- static SVG brand mark */}
-      <img src="/logo.svg" alt="Bocardo" width={size} height={size} />
+      <img src="/logo.svg" alt={wordmark ? '' : 'Bocardo'} width={size} height={size} />
       {wordmark ? <span className="font-black tracking-tight" style={{ fontSize: size * 0.62 }}>bocardo</span> : null}
     </span>
   );

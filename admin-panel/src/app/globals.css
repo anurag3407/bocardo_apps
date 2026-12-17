@@ -6,37 +6,38 @@
  * `brand` fills buttons; `brand-text` is the accessible blue for links/text on light surfaces.
  */
 :root {
-  --bg: #f3f6f8;
+  --bg: #f4f7f6;
   --surface: #ffffff;
   --surface-2: #f7f9fa;
   --border: #e4e9ed;
   --text: #0b1b26;
   --muted: #5b6b77;
-  --subtle: #8d9aa5;
-  --brand: #0596d1;
+  --subtle: #586975;
+  --brand: #006a8b;
   --brand-text: #0672a3;
   --brand-soft: #e8f8fe;
-  --sky: #6cdcf9;
-  --lime: #b4f55a;
+  --sky: #07daf5;
+  --tangerine: #ff904a;
+  --lime: #acfa46;
   --sun: #ffd452;
   --ink: #0b1b26;
-  --success: #15924f;
+  --success: #066940;
   --success-soft: #e7f6ee;
-  --warning: #b86e00;
+  --warning: #8b420f;
   --warning-soft: #fff4e0;
-  --danger: #e03a45;
+  --danger: #b32437;
   --danger-soft: #fdecee;
   --sidebar: #0b1b26;
   --sidebar-text: #c9d4dc;
   /*
-   * Chart palette, validated for CVD + normal vision (dataviz validate_palette, all pairs):
+   * Chart colors use fixed slots across reports:
    * slot order is fixed — blue (brand), orange, aqua. Comparison/previous-period uses --viz-muted.
-   * Orange and aqua sit under 3:1 on white, so every multi-series chart ships a legend + values.
+   * Keep legends and direct values: never rely on hue alone.
    */
-  --viz-1: #0596d1;
-  --viz-2: #f47230;
-  --viz-3: #00b894;
-  --viz-muted: #b7c2ca;
+  --viz-1: #007897;
+  --viz-2: #d55515;
+  --viz-3: #00976c;
+  --viz-muted: #74838c;
   --viz-grid: #edf1f4;
 }
 
@@ -48,9 +49,11 @@
     --border: #24313b;
     --text: #eef3f6;
     --muted: #9cabb6;
-    --subtle: #6e7e8a;
+    --subtle: #a3b4be;
     --brand-text: #6cdcf9;
     --brand-soft: #0d2b38;
+    --success: #6dedac;
+    --danger: #ffa2ae;
     --success-soft: #0f2a1c;
     --warning: #f0a42a;
     --warning-soft: #2e2210;
@@ -59,7 +62,7 @@
     --viz-1: #0ea5e9;
     --viz-2: #e76624;
     --viz-3: #00a888;
-    --viz-muted: #4b5a66;
+    --viz-muted: #80929e;
     --viz-grid: #1d2831;
   }
 }
@@ -78,6 +81,7 @@
   --color-sky: var(--sky);
   --color-lime: var(--lime);
   --color-sun: var(--sun);
+  --color-tangerine: var(--tangerine);
   --color-ink: var(--ink);
   --color-success: var(--success);
   --color-success-soft: var(--success-soft);
@@ -92,7 +96,7 @@
   --color-viz-3: var(--viz-3);
   --color-viz-muted: var(--viz-muted);
   --color-viz-grid: var(--viz-grid);
-  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-sans: "Avenir Next", ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --shadow-card: 0 1px 2px rgb(11 27 38 / 0.04), 0 4px 16px rgb(11 27 38 / 0.05);
 }
 
@@ -125,5 +129,18 @@ body {
   animation: pulse-dot 1.6s ease-in-out infinite;
 }
 @media (prefers-reduced-motion: reduce) {
-  .live-dot { animation: none; }
+  .live-dot, .animate-pulse, .animate-spin { animation: none; }
+  *, *::before, *::after { transition-duration: 0s !important; }
+}
+
+.bocardo-today {
+  background-image: radial-gradient(ellipse at 95% 12%, rgb(7 218 245 / .17), transparent 52%);
+}
+
+@keyframes steam-rise {
+  0%, 100% { transform: translateY(2px); opacity: .7; }
+  50% { transform: translateY(-2px); opacity: 1; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bocardo-steam { animation: steam-rise 2.8s ease-in-out infinite; }
 }

@@ -1,0 +1,97 @@
+name: Quality · hosted checks
+
+# No signing keys, production credentials, self-hosted runners or publication.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  EXPO_NO_DOTENV: '1'
+  EXPO_NO_TELEMETRY: '1'
+  NEXT_TELEMETRY_DISABLED: '1'
+  SENTRY_DISABLE_AUTO_UPLOAD: 'true'
+  SENTRY_DISABLE_NATIVE_DEBUG_UPLOAD: 'true'
+
+concurrency:
+  group: quality-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  mobile:
+    name: Mobile checks · ${{ matrix.app }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [customer-app, restaurant-app, rider-app]
+    defaults:
+      run:
+        working-directory: ${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: '10.33.0'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          cache-dependency-path: ${{ matrix.app }}/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm audit --prod --audit-level high
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm test
+      - run: node ../scripts/check-telemetry.mjs "${{ matrix.app }}"
+      - run: node ../scripts/check-ios-config.mjs "${{ matrix.app }}"
+      - name: Bundle iOS JavaScript with synthetic endpoints (not a signed archive)
+        env:
+          EXPO_OFFLINE: '1'
+          EXPO_PUBLIC_API_URL: https://api.example.test
+          EXPO_PUBLIC_WEB_URL: https://web.example.test
+          EXPO_PUBLIC_SUPABASE_URL: https://db.example.test
+          EXPO_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_fixture
+        run: pnpm exec expo export --platform ios --output-dir "$RUNNER_TEMP/ios-export" --max-workers 2
+
+  services:
+    name: Service checks · ${{ matrix.app }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [api, admin-panel]
+    defaults:
+      run:
+        working-directory: ${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          package_json_file: ${{ matrix.app }}/package.json
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: ${{ matrix.app }}/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm audit --prod --audit-level high
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - if: matrix.app == 'api'
+        run: pnpm test --runInBand
+      - if: matrix.app == 'admin-panel'
+        run: node ../scripts/check-telemetry.mjs admin-panel
+      - name: Production build with synthetic public config
+        env:
+          NEXT_PUBLIC_API_URL: https://api.example.test
+          NEXT_PUBLIC_SUPABASE_URL: https://db.example.test
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_fixture
+        run: pnpm build

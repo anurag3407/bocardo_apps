@@ -23,12 +23,14 @@ function makeService(overrides?: {
   firebase?: object | null;
   serviceRoleKey?: string;
   existingUserId?: string;
+  requireAppCheck?: boolean;
 }) {
   mockSqlRows = overrides?.existingUserId ? [{ id: overrides.existingUserId }] : [];
   const kv = { get: jest.fn(), set: jest.fn(), del: jest.fn(), incr: jest.fn() };
   const sms = { name: 'log' as const, sendOtp: jest.fn() };
   const env = loadEnv({
     NODE_ENV: 'test',
+    OTP_HUMAN_CHECK: overrides?.requireAppCheck ? 'required' : 'optional',
     SUPABASE_URL: 'https://example.supabase.co',
     SUPABASE_SERVICE_ROLE_KEY: overrides?.serviceRoleKey ?? 'srv-secret',
   });
@@ -48,7 +50,7 @@ function makeService(overrides?: {
     config as never,
     realtime as never,
   );
-  return { svc };
+  return { svc, human };
 }
 
 describe('OtpService.exchangeFirebasePhone', () => {
@@ -65,6 +67,16 @@ describe('OtpService.exchangeFirebasePhone', () => {
     await expect(
       svc.exchangeFirebasePhone({ idToken: 'tok-1234567890', ip: '1.2.3.4' }),
     ).rejects.toThrow(AppError);
+  });
+
+  it('requires a consumed app attestation for mobile exchange before issuing a session', async () => {
+    const { svc, human } = makeService({ requireAppCheck: true });
+    human.verify.mockResolvedValueOnce({ ok: false, reason: 'already consumed' });
+    await expect(svc.exchangeFirebasePhone({
+      idToken: 'fixture', appCheckToken: 'once', ip: 'local',
+    })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(human.verify).toHaveBeenCalledWith({ appCheckToken: 'once' });
+    expect(getAuth).not.toHaveBeenCalled();
   });
 
   it('rejects invalid Firebase ID tokens', async () => {

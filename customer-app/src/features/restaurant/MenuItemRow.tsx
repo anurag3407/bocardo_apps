@@ -1,67 +1,52 @@
-import { Image } from 'expo-image';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import type { MenuItem } from '@/core/api/generated/model';
 import { formatPaise } from '@/lib/format';
-import { Badge, elevation, Icon, radius, Row, spacing, Text, useTheme, VegMark } from '@/ui';
+import { Badge, FoodPhoto, Icon, Quantity, radius, Row, spacing, Text, useTheme, VegMark } from '@/ui';
+import { canOrderItem, firstPrice } from './menu-policy';
 
 export function MenuItemRow({ item, quantity, disabled, onAdd, onRemove }: { item: MenuItem; quantity: number; disabled: boolean; onAdd: () => void; onRemove: () => void }) {
   const t = useTheme();
-  const fromPrice = item.variants.length ? Math.min(...item.variants.map((v) => v.pricePaise)) : item.pricePaise;
-  const unavailable = !item.inStock || disabled;
-  const customisable = item.variants.length > 0 || item.addonGroups.length > 0;
-
+  const { width, fontScale } = useWindowDimensions();
+  const stack = width / fontScale < 305;
+  const available = canOrderItem(item);
+  const limit = quantity >= item.maxPerOrder;
+  const unavailable = disabled || !available || limit;
+  const customizable = item.variants.length > 0 || item.addonGroups.length > 0;
   return (
-    <View style={[styles.row, { borderBottomColor: t.border }, !item.inStock && { opacity: 0.55 }]}>
-      <View style={{ flex: 1, gap: spacing.xs }}>
-        <Row gap={6}>
+    <View style={[styles.row, { borderBottomColor: t.border }, stack && { flexDirection: 'column' }]}>
+      <View style={{ flexShrink: 1, flexGrow: 1, gap: spacing.xs }}>
+        <Row gap={6} style={{ flexWrap: 'wrap' }}>
           <VegMark veg={item.isVeg} />
           {item.isBestseller ? <Badge label="Bestseller" tone="sun" icon="star" /> : null}
         </Row>
         <Text variant="heading">{item.name}</Text>
-        <Text variant="subheading">{item.variants.length ? `from ${formatPaise(fromPrice)}` : formatPaise(fromPrice)}</Text>
-        {item.description ? <Text variant="caption" muted numberOfLines={2} style={{ marginTop: 2 }}>{item.description}</Text> : null}
+        <Text variant="subheading" color={t.brandText}>{item.variants.length && available ? 'From ' : ''}{formatPaise(firstPrice(item))}</Text>
+        {item.description ? <Text variant="label" muted numberOfLines={3}>{item.description}</Text> : null}
+        {!available ? <Text variant="label" color={t.dangerText}>Currently unavailable</Text> : null}
+        {limit ? <Text variant="caption" muted>Maximum {item.maxPerOrder} per order</Text> : null}
       </View>
-      <View style={styles.side}>
-        {item.imageUrl ? <Image source={item.imageUrl} style={styles.image} contentFit="cover" transition={150} /> : <View style={{ height: spacing.lg }} />}
-        <View style={[styles.actionWrap, item.imageUrl ? { marginTop: -20 } : null]}>
-          {!item.inStock ? (
-            <View style={[styles.action, { backgroundColor: t.surface }]}>
-              <Text variant="label" muted>Sold out</Text>
-            </View>
-          ) : quantity > 0 ? (
-            <View style={[styles.action, styles.stepper, { backgroundColor: t.brand }, elevation(2, t)]}>
-              <Pressable onPress={onRemove} hitSlop={10} accessibilityRole="button" accessibilityLabel={`Remove one ${item.name}`}>
-                <Icon name="remove" size={18} color={t.textInverse} />
-              </Pressable>
-              <Text variant="subheading" color={t.textInverse} style={{ fontWeight: '800' }}>{quantity}</Text>
-              <Pressable onPress={onAdd} hitSlop={10} accessibilityRole="button" accessibilityLabel={`Add one ${item.name}`}>
-                <Icon name="add" size={18} color={t.textInverse} />
-              </Pressable>
-            </View>
+      <View style={[styles.side, stack && { alignSelf: 'center' }]}>
+        <FoodPhoto uri={item.imageUrl} name={item.name} style={styles.photo} size={60} />
+        <View style={{ marginTop: -20 }}>
+          {quantity > 0 ? (
+            <Quantity label={item.name} value={quantity} onMinus={onRemove} onPlus={onAdd} disablePlus={unavailable} />
           ) : (
-            <Pressable
-              onPress={onAdd}
-              disabled={unavailable}
-              style={({ pressed }) => [styles.action, { backgroundColor: t.surfaceRaised, borderColor: t.border, borderWidth: 1, opacity: unavailable ? 0.5 : pressed ? 0.8 : 1 }, elevation(2, t)]}
-              accessibilityRole="button"
-              accessibilityState={{ disabled: unavailable }}
-              accessibilityLabel={`Add ${item.name}`}>
-              <Text variant="subheading" color={t.brandText} style={{ fontWeight: '800', letterSpacing: 0.5 }}>ADD</Text>
-              <Icon name="add" size={14} color={t.brandText} />
+            <Pressable onPress={onAdd} disabled={unavailable} accessibilityRole="button" accessibilityState={{ disabled: unavailable }} accessibilityLabel={'Add ' + item.name}
+              style={({ pressed }) => [styles.add, { backgroundColor: unavailable ? t.surface : t.sky, borderColor: unavailable ? t.border : t.ink, opacity: pressed ? 0.75 : 1 }]}>
+              <Text variant="subheading" color={unavailable ? t.textMuted : t.ink} style={{ fontWeight: '800' }}>{!available ? 'Sold out' : disabled ? 'Closed' : 'Add'}</Text>
+              {!unavailable ? <Icon name="add" color={t.ink} size={18} /> : null}
             </Pressable>
           )}
         </View>
-        {customisable && item.inStock ? <Text variant="caption" subtle style={{ fontSize: 11 }}>Customisable</Text> : null}
+        {customizable && available ? <Text variant="caption" muted>Customise</Text> : null}
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', gap: spacing.lg, paddingVertical: spacing.xl, borderBottomWidth: StyleSheet.hairlineWidth },
-  side: { width: 128, alignItems: 'center', gap: spacing.xs },
-  image: { width: 128, height: 120, borderRadius: radius.lg },
-  actionWrap: { alignItems: 'center' },
-  action: { width: 104, height: 38, borderRadius: radius.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 },
-  stepper: { justifyContent: 'space-between', paddingHorizontal: spacing.md },
+  row: { flexDirection: 'row', gap: spacing.md, paddingVertical: spacing.lg, borderBottomWidth: StyleSheet.hairlineWidth },
+  side: { alignItems: 'center', gap: spacing.xs },
+  photo: { width: 122, height: 110, borderRadius: radius.lg, paddingBottom: 12 },
+  add: { minWidth: 104, minHeight: 44, paddingHorizontal: spacing.sm, borderWidth: 1.5, borderRadius: radius.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs },
 });

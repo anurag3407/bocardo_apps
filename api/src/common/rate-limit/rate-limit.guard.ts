@@ -32,10 +32,15 @@ export class LocalWindowCounter {
   constructor(private readonly maxKeys = 50_000) {}
 
   incr(key: string, windowSeconds: number, now = Date.now()): number {
-    if (now >= this.nextSweep || this.counts.size >= this.maxKeys) this.sweep(now);
+    if (now >= this.nextSweep) this.sweep(now);
     const entry = this.counts.get(key);
     if (entry && entry.expiresAt > now) return ++entry.count;
-    this.counts.set(key, { count: 1, expiresAt: now + windowSeconds * 1000 });
+    // When saturated, refuse new keys rather than rescanning or growing the
+    // entire map on every request. Keep existing windows and their counts.
+    if (!entry && this.counts.size >= this.maxKeys) return Number.POSITIVE_INFINITY;
+    const expiresAt = now + windowSeconds * 1000;
+    this.nextSweep = Math.min(this.nextSweep, expiresAt);
+    this.counts.set(key, { count: 1, expiresAt });
     return 1;
   }
 
@@ -44,8 +49,11 @@ export class LocalWindowCounter {
   }
 
   private sweep(now: number) {
-    for (const [key, entry] of this.counts) if (entry.expiresAt <= now) this.counts.delete(key);
     this.nextSweep = now + 60_000;
+    for (const [key, entry] of this.counts) {
+      if (entry.expiresAt <= now) this.counts.delete(key);
+      else this.nextSweep = Math.min(this.nextSweep, Math.max(now + 1_000, entry.expiresAt));
+    }
   }
 }
 
@@ -53,7 +61,7 @@ const localCounter = new LocalWindowCounter();
 
 const RATE_LIMIT = 'rateLimit';
 
-/** Fixed-window limiter keyed by user (or IP when anonymous) + route. Fails open if the store is down. */
+/** Fixed-window limiter keyed by user (or IP when anonymous) + route. Falls back to an instance budget during a Redis outage. */
 @Injectable()
 export class RateLimitGuard implements CanActivate {
   constructor(
@@ -67,7 +75,7 @@ export class RateLimitGuard implements CanActivate {
     const request = ctx.switchToHttp().getRequest<AppRequest>();
     const who = request.user?.id ?? request.ip;
     const window = Math.floor(Date.now() / 1000 / opts.windowSeconds);
-    const key = `rl:${request.routeOptions.url}:${who}:${window}`;
+    const key = `rl:${request.method}:${request.routeOptions.url}:${who}:${window}`;
     try {
       const count =
         opts.store === 'local'
@@ -76,7 +84,7 @@ export class RateLimitGuard implements CanActivate {
       if (count > opts.limit) throw AppError.tooManyRequests();
     } catch (err) {
       if (err instanceof AppError) throw err;
-      // limiter outage must not take the API down
+      if (localCounter.incr(key, opts.windowSeconds) > opts.limit) throw AppError.tooManyRequests();
     }
     return true;
   }

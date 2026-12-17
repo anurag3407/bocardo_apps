@@ -29,7 +29,7 @@ export class PaymentsService implements OnModuleInit {
         payload.providerOrderId as string,
         payload.providerPaymentId as string,
         (payload.method as string | null | undefined) ?? null,
-        payload.amountPaise as number | undefined,
+        payload.amountPaise as number,
       ),
     );
   }
@@ -47,16 +47,35 @@ export class PaymentsService implements OnModuleInit {
     const payment = await this.db
       .selectFrom('payments as p')
       .innerJoin('orders as o', 'o.id', 'p.order_id')
-      .select(['p.id', 'o.customer_id'])
+       .select(['p.id', 'p.provider', 'p.amount_paise', 'p.provider_payment_id', 'p.status', 'o.customer_id'])
       .where('p.provider_order_id', '=', input.providerOrderId)
       .where('p.order_id', '=', input.orderId)
       .executeTakeFirst();
-    if (!payment || payment.customer_id !== userId) throw AppError.notFound('Payment');
+    if (!payment || payment.customer_id !== userId || payment.provider !== this.provider.name)
+      throw AppError.notFound('Payment');
     if (!this.provider.verifyPaymentSignature(input))
       throw AppError.badRequest('PAYMENT_SIGNATURE_INVALID', 'Payment could not be verified');
 
-    await this.capture(input.providerOrderId, input.providerPaymentId, null);
-    return this.reader.customerView(input.orderId, userId);
+    // The SDK signature proves the two IDs belong together, not that funds were
+    // captured. A signed webhook may already have settled this exact payment.
+    if (payment.status === 'pending') {
+      const captured = this.provider.name === 'mock'
+        ? { providerPaymentId: input.providerPaymentId, method: null, amountPaise: payment.amount_paise }
+        : await this.provider.findCapturedPayment(input.providerOrderId).catch(() => {
+            throw new AppError(503, 'PAYMENT_CHECK_UNAVAILABLE', 'Payment check delayed. Do not pay again.');
+          });
+      if (!captured)
+        throw AppError.conflict('PAYMENT_CAPTURE_PENDING', 'Awaiting bank confirmation. Do not pay again.');
+      if (captured.providerPaymentId !== input.providerPaymentId || captured.amountPaise !== payment.amount_paise)
+        throw AppError.conflict('PAYMENT_MISMATCH', 'Payment details do not match. Please contact support.');
+      await this.capture(input.providerOrderId, captured.providerPaymentId, captured.method, captured.amountPaise);
+    } else if (payment.provider_payment_id !== input.providerPaymentId) {
+      throw AppError.conflict('PAYMENT_MISMATCH', 'Payment details do not match. Please contact support.');
+    }
+    const order = await this.reader.customerView(input.orderId, userId);
+    if (['CANCELLED', 'PAYMENT_FAILED', 'REJECTED', 'UNDELIVERED'].includes(order.status))
+      throw AppError.conflict('ORDER_CLOSED', 'This order is closed. Any late payment will be refunded.');
+    return order;
   }
 
   /**
@@ -67,7 +86,7 @@ export class PaymentsService implements OnModuleInit {
     providerOrderId: string,
     providerPaymentId: string,
     method: string | null,
-    capturedAmountPaise?: number,
+    capturedAmountPaise: number,
   ) {
     await this.workflow.run(async (tx) => {
       const payment = await tx
@@ -78,32 +97,30 @@ export class PaymentsService implements OnModuleInit {
         .executeTakeFirst();
       if (!payment) {
         // Throwing keeps the webhook retryable instead of silently consuming it.
-        throw new Error(`capture for unknown provider order ${providerOrderId}`);
+        throw new Error('Capture for unknown gateway order');
       }
-      if (payment.status !== 'pending') return;
-      if (payment.provider !== this.provider.name) {
-        throw new Error(
-          `payment ${payment.id} belongs to provider ${payment.provider}, not ${this.provider.name}`,
-        );
+      if (payment.provider !== this.provider.name) throw new Error('Gateway provider mismatch');
+      if (!Number.isSafeInteger(capturedAmountPaise) || capturedAmountPaise <= 0 || capturedAmountPaise !== payment.amount_paise)
+        throw new Error('Gateway capture amount mismatch');
+      if (payment.status !== 'pending') {
+        if (payment.provider_payment_id !== providerPaymentId) throw new Error('Gateway payment ID mismatch');
+        return;
       }
-      if (capturedAmountPaise !== undefined && capturedAmountPaise !== payment.amount_paise) {
-        throw new Error(
-          `captured amount ${capturedAmountPaise} does not match payment ${payment.id} (${payment.amount_paise})`,
-        );
-      }
-
+      const order = await this.workflow.lock(tx, payment.order_id);
+      if (order.payment_method !== 'online' || order.total_paise !== capturedAmountPaise)
+        throw new Error('Order payment terms mismatch');
       await tx
         .updateTable('payments')
         .set({ status: 'captured', provider_payment_id: providerPaymentId, method })
         .where('id', '=', payment.id)
         .execute();
 
-      const order = await this.workflow.lock(tx, payment.order_id);
       if (order.status === 'PAYMENT_PENDING') {
         const now = new Date();
         const elapsedMs = Math.max(0, now.getTime() - order.created_at.getTime());
         await this.workflow.transition(tx, {
           orderId: order.id,
+          lockedOrder: order,
           to: 'ACCEPTED',
           actor: { type: 'system', id: null },
           patch: {
@@ -180,7 +197,7 @@ export class PaymentsService implements OnModuleInit {
         .where('id', '=', dedupeId)
         .execute();
     } catch (err) {
-      await this.bumpWebhook(dedupeId, (err as Error).message);
+      await this.bumpWebhook(dedupeId, 'Payment event processing failed');
       throw err;
     }
   }
@@ -203,13 +220,13 @@ export class PaymentsService implements OnModuleInit {
     switch (event.event) {
       case 'payment.captured':
       case 'order.paid':
-        if (payment?.order_id)
-          await this.capture(payment.order_id, payment.id, payment.method ?? null, payment.amount);
+        if (!payment?.order_id || !payment.id || payment.currency !== 'INR' || payment.status !== 'captured' ||
+            !Number.isSafeInteger(payment.amount) || payment.amount <= 0)
+          throw AppError.badRequest('INVALID_WEBHOOK', 'Missing or invalid captured payment details');
+        await this.capture(payment.order_id, payment.id, payment.method ?? null, payment.amount);
         break;
       case 'payment.failed':
-        this.logger.log(
-          `payment failed for ${payment?.order_id}: ${payment?.error_description ?? 'unknown'}`,
-        );
+        this.logger.log('Payment attempt failed');
         await this.db
           .insertInto('order_events')
           .columns(['order_id', 'event', 'actor_type', 'metadata'])
@@ -220,18 +237,21 @@ export class PaymentsService implements OnModuleInit {
                 'order_id',
                 eb.val('PAYMENT_ATTEMPT_FAILED').as('event'),
                 eb.val('system').as('actor_type'),
-                eb.val(json({ reason: payment?.error_description ?? null })).as('metadata'),
+                eb.val(json({ reason: payment?.error_code ?? null })).as('metadata'),
               ])
               .where('provider_order_id', '=', payment?.order_id ?? ''),
           )
           .execute();
         break;
       case 'refund.processed':
-        if (refund?.id) await this.refunds.markFromWebhook(refund.id, 'processed');
+      case 'refund.failed': {
+        const status = event.event === 'refund.processed' ? 'processed' : 'failed';
+        if (!refund?.id || !refund.payment_id || refund.currency !== 'INR' || refund.status !== status ||
+            !Number.isSafeInteger(refund.amount) || refund.amount <= 0)
+          throw AppError.badRequest('INVALID_WEBHOOK', 'Missing or invalid refund details');
+        await this.refunds.markFromWebhook(refund.id, status, refund.payment_id, refund.amount);
         break;
-      case 'refund.failed':
-        if (refund?.id) await this.refunds.markFromWebhook(refund.id, 'failed');
-        break;
+      }
     }
   }
 }
@@ -246,9 +266,11 @@ interface RazorpayWebhook {
         order_id: string;
         amount: number;
         method?: string;
-        error_description?: string;
+        error_code?: string;
+        currency: string;
+        status: string;
       };
     };
-    refund?: { entity: { id: string; payment_id: string } };
+    refund?: { entity: { id: string; payment_id: string; currency: string; status: string; amount: number } };
   };
 }

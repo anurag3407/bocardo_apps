@@ -43,6 +43,12 @@ export class MemoryKvStore implements KvStore {
     return true;
   }
 
+  async finishLease(key: string, claim: object, result?: { value: object; ttlSeconds: number }) {
+    if (JSON.stringify(this.live(key)?.value) !== JSON.stringify(claim)) return false;
+    if (result) return this.set(key, result.value, { ttlSeconds: result.ttlSeconds });
+    return this.data.delete(key);
+  }
+
   async del(...keys: string[]) {
     for (const key of keys) {
       this.data.delete(key);

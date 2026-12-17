@@ -3,25 +3,26 @@
 import clsx from 'clsx';
 import { Ban, Clock, IndianRupee, Percent, ShoppingBag, Sparkles, UserPlus, Users } from 'lucide-react';
 import { useState } from 'react';
-import { Card, ErrorNote } from '@/components/ui';
+import { Card } from '@/components/ui';
 import { ChartSkeleton, Delta, Heatmap, KpiSkeleton, KpiTile, LineChart, RankBars, SegmentedBar } from '@/components/ui/charts';
-import { useAdminInsightsAnalytics } from '@/core/api/generated/admin/admin';
+import { asOf, ReportNotice, useSalesReport } from './report-state';
+import { costSummary } from './cost-model';
 import type { AnalyticsDto } from '@/core/api/generated/model';
 import { compactNumber, compactRupees, formatPaise, mins, pct, shortDate, weekdayDate } from '@/lib/format';
-import { InsightList, SectionTitle, useAnalyticsScope } from './scope';
+import { InsightList, useAnalyticsScope } from './scope';
 
 const DOW = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const HOURS = Array.from({ length: 24 }, (_, h) => (h === 0 ? '12a' : h < 12 ? `${h}a` : h === 12 ? '12p' : `${h - 12}p`));
 
 export function GrowthView() {
   const { params } = useAnalyticsScope();
-  const q = useAdminInsightsAnalytics(params, { query: { staleTime: 60_000, placeholderData: (prev) => prev } });
-  const a = q.data;
+  const { query: q, data: a, period } = useSalesReport(params);
 
   return (
     <div className={clsx('flex flex-col gap-8 transition-opacity', q.isFetching && a && 'opacity-70')}>
-      <ErrorNote error={q.error} />
-      <Kpis a={a} />
+      <ReportNotice offline={q.isPaused} error={q.error} cached={!!a} retry={() => void q.refetch()} />
+      {a && <p className="text-xs text-muted">{period} · Through {asOf(a.asOf || q.dataUpdatedAt)} · Compared with the same time in the previous {a.days} days</p>}
+      {a || q.isLoading ? <Kpis a={a} /> : null}
       <InsightList insights={a?.insights} loading={q.isLoading} />
       {a ? (
         <>
@@ -58,15 +59,16 @@ export function GrowthView() {
                   <span className="font-bold tabular-nums">{a.paymentMix.paymentFailed}</span>
                 </div>
                 <div className="mt-1 text-xs text-subtle">
-                  {pct(a.paymentMix.paymentFailed / Math.max(1, a.paymentMix.online + a.paymentMix.paymentFailed))} of online attempts. These never became orders and are excluded everywhere else.
+                  {a.paymentMix.online + a.paymentMix.paymentFailed
+                    ? `${pct(a.paymentMix.paymentFailed / (a.paymentMix.online + a.paymentMix.paymentFailed))} of online attempts. Failed payments are excluded from order totals.`
+                    : 'No completed online payment attempts in this period.'}
                 </div>
               </div>
             </Card>
           </div>
-          <Money a={a} />
           <div className="grid gap-4 lg:grid-cols-3">
             <Card title="Top restaurants">
-              <RankBars rows={a.topRestaurants.map((r) => ({ label: r.name, sub: `${compactRupees(r.gmvPaise)} GMV · ★ ${r.ratingAvg || '—'}`, value: r.orders }))} />
+              <RankBars rows={a.topRestaurants.map((r) => ({ label: r.name, sub: `${compactRupees(r.gmvPaise)} sales · ★ ${r.ratingAvg || '—'}`, value: r.orders }))} />
             </Card>
             <Card title="Top dishes">
               <RankBars rows={a.topDishes.map((d) => ({ label: d.name, sub: d.restaurantName, value: d.quantity }))} />
@@ -99,12 +101,12 @@ function Kpis({ a }: { a?: AnalyticsDto }) {
   }
   const t = a.totals;
   const p = a.previous;
-  const take = t.gmvPaise ? t.platformRevenuePaise / t.gmvPaise : 0;
+  const { platform, previousPlatform, coverage } = costSummary(a);
   const cancelSpark = a.daily.map((d) => (d.orders ? d.cancelled / d.orders : 0));
   return (
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       <KpiTile
-        label="GMV (delivered)"
+        label="Delivered sales"
         icon={<IndianRupee />}
         value={compactRupees(t.gmvPaise)}
         delta={<Delta current={t.gmvPaise} previous={p.gmvPaise} />}
@@ -118,36 +120,37 @@ function Kpis({ a }: { a?: AnalyticsDto }) {
         delta={<Delta current={t.orders} previous={p.orders} />}
         spark={a.daily.map((d) => d.orders).slice(0, -1)}
         sparkPrevious={a.previousDaily.map((d) => d.orders).slice(0, -1)}
-        href="/orders"
+        href="/orders?status=all"
       />
       <KpiTile
-        label="Platform revenue"
+        label="Bocardo before refunds"
         icon={<Percent />}
-        value={compactRupees(t.platformRevenuePaise)}
-        delta={<Delta current={t.platformRevenuePaise} previous={p.platformRevenuePaise} />}
-        hint={`Take rate ${pct(take)} of GMV`}
+        value={platform === null ? '—' : compactRupees(platform)}
+        delta={platform !== null && previousPlatform !== null && previousPlatform > 0 ? <Delta current={platform} previous={previousPlatform} /> : null}
+        href="/analytics/costs"
+        hint={platform === null ? coverage : 'See costs & refunds →'}
       />
       <KpiTile
         label="Lost orders"
         icon={<Ban />}
-        value={pct(t.cancellationRate)}
+        value={pct(t.orders ? t.cancellationRate : null)}
         tone={t.cancellationRate > 0.12 ? 'danger' : t.cancellationRate > 0.08 ? 'warning' : undefined}
-        delta={<Delta current={t.cancellationRate} previous={p.cancellationRate} mode="points" goodWhenUp={false} />}
+        delta={<Delta current={t.orders ? t.cancellationRate : null} previous={p.orders ? p.cancellationRate : null} mode="points" goodWhenUp={false} />}
         spark={cancelSpark.slice(0, -1)}
         href="/analytics/operations"
       />
       <KpiTile
         label="Average order value"
         icon={<IndianRupee />}
-        value={formatPaise(Math.round(t.aovPaise / 100) * 100)}
-        delta={<Delta current={t.aovPaise} previous={p.aovPaise} />}
+        value={t.delivered ? formatPaise(t.aovPaise) : '—'}
+        delta={<Delta current={t.delivered ? t.aovPaise : null} previous={p.delivered ? p.aovPaise : null} />}
       />
       <KpiTile
         label="Ordering customers"
         icon={<Users />}
         value={compactNumber(t.activeCustomers)}
         delta={<Delta current={t.activeCustomers} previous={p.activeCustomers} />}
-        hint={`${pct(t.repeatCustomerRate, 0)} ordered more than once`}
+        hint={t.activeCustomers ? `${pct(t.repeatCustomerRate, 0)} ordered more than once` : 'No orders yet'}
         href="/analytics/customers"
       />
       <KpiTile
@@ -177,8 +180,8 @@ function Trend({ a }: { a: AnalyticsDto }) {
   const prev = a.previousDaily.map((d) => (metric === 'orders' ? d.orders : d.gmvPaise));
   const fmt = metric === 'orders' ? (v: number) => v.toLocaleString('en-IN') : compactRupees;
   const prevDate = (i: number) => {
-    const d = new Date(`${a.daily[i].date}T00:00:00`);
-    d.setDate(d.getDate() - a.days);
+    const d = new Date(`${a.daily[i].date}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() - a.days);
     return d.toISOString();
   };
   return (
@@ -186,21 +189,21 @@ function Trend({ a }: { a: AnalyticsDto }) {
       title={
         <span className="flex items-center gap-2">
           <Sparkles className="size-4 text-brand-text" aria-hidden />
-          {metric === 'orders' ? 'Orders' : 'Delivered GMV'} per day vs the previous {a.days} days
+          {metric === 'orders' ? 'Orders' : 'Delivered sales'} per day vs the previous {a.days} days
         </span>
       }
       actions={
-        <div className="inline-flex rounded-lg border border-border p-0.5" role="radiogroup" aria-label="Metric">
+        <div className="inline-flex rounded-lg border border-border p-0.5" role="group" aria-label="Metric">
           {(
             [
               ['orders', 'Orders'],
-              ['gmv', 'GMV'],
+              ['gmv', 'Sales'],
             ] as const
           ).map(([k, l]) => (
             <button
               key={k}
-              role="radio"
-              aria-checked={metric === k}
+              type="button"
+              aria-pressed={metric === k}
               onClick={() => setMetric(k)}
               className={clsx('rounded-md px-2.5 py-1 text-xs font-semibold', metric === k ? 'bg-brand-soft text-brand-text' : 'text-muted hover:text-text')}>
               {l}
@@ -209,7 +212,7 @@ function Trend({ a }: { a: AnalyticsDto }) {
         </div>
       }>
       <LineChart
-        ariaLabel={`${metric === 'orders' ? 'Orders' : 'GMV'} per day, this period and the previous one`}
+        ariaLabel={`${metric === 'orders' ? 'Orders' : 'sales'} per day, this period and the previous one`}
         labels={labels}
         height={260}
         format={fmt}
@@ -225,69 +228,5 @@ function Trend({ a }: { a: AnalyticsDto }) {
         )}
       />
     </Card>
-  );
-}
-
-function Money({ a }: { a: AnalyticsDto }) {
-  const r = a.revenue;
-  const billed = r.itemTotalPaise + r.deliveryFeePaise + r.platformFeePaise + r.packagingFeePaise + r.taxPaise + r.tipPaise;
-  const rows: [string, number, string?][] = [
-    ['Food & items', r.itemTotalPaise],
-    ['Delivery fees', r.deliveryFeePaise],
-    ['Platform fees', r.platformFeePaise],
-    ['Packaging', r.packagingFeePaise],
-    ['Taxes', r.taxPaise],
-    ['Tips', r.tipPaise],
-    ['Discounts', -r.discountPaise, 'text-danger'],
-  ];
-  return (
-    <div>
-      <SectionTitle>Where the money goes</SectionTitle>
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card title="What customers paid for">
-          <table className="w-full text-sm">
-            <tbody>
-              {rows.map(([label, v, cls]) => (
-                <tr key={label} className="border-b border-border last:border-0">
-                  <td className="py-2 text-muted">{label}</td>
-                  <td className="py-2 text-right text-xs tabular-nums text-subtle">{billed ? pct(Math.abs(v) / billed, 0) : '—'}</td>
-                  <td className={clsx('py-2 pl-4 text-right font-semibold tabular-nums', cls)}>{v < 0 ? `−${formatPaise(-v)}` : formatPaise(v)}</td>
-                </tr>
-              ))}
-              <tr>
-                <td className="pt-3 font-bold">Delivered GMV</td>
-                <td />
-                <td className="pt-3 pl-4 text-right font-extrabold tabular-nums">{formatPaise(a.totals.gmvPaise)}</td>
-              </tr>
-            </tbody>
-          </table>
-        </Card>
-        <Card title="Who earned it">
-          <SegmentedBar
-            ariaLabel="Earnings split between restaurants, riders and Bocardo"
-            format={compactRupees}
-            parts={[
-              { label: 'Restaurants', value: r.restaurantEarningsPaise, color: 'viz-1' },
-              { label: 'Riders', value: r.riderEarningsPaise, color: 'viz-2' },
-              { label: 'Bocardo', value: r.platformEarningsPaise, color: 'viz-3' },
-            ]}
-          />
-          <dl className="mt-5 grid grid-cols-3 gap-3 border-t border-border pt-4 text-center">
-            <div>
-              <dt className="text-xs text-muted">Take rate</dt>
-              <dd className="text-lg font-bold">{pct(a.totals.gmvPaise ? r.platformEarningsPaise / a.totals.gmvPaise : 0)}</dd>
-            </div>
-            <div>
-              <dt className="text-xs text-muted">Discount rate</dt>
-              <dd className="text-lg font-bold">{pct(a.totals.gmvPaise ? r.discountPaise / a.totals.gmvPaise : 0)}</dd>
-            </div>
-            <div>
-              <dt className="text-xs text-muted">Per delivery</dt>
-              <dd className="text-lg font-bold">{a.totals.delivered ? compactRupees(r.platformEarningsPaise / a.totals.delivered) : '—'}</dd>
-            </div>
-          </dl>
-        </Card>
-      </div>
-    </div>
   );
 }

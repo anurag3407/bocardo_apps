@@ -1,10 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { useSession } from '@/core/auth/session-store';
 import { Alert, SectionList, StyleSheet, View } from 'react-native';
 import { errorMessage } from '@/core/api/api-error';
 import { getPartnerMenuQueryKey, partnerCreateCategory, partnerSetStock, usePartnerMenu } from '@/core/api/generated/partner/partner';
-import type { SetStockDtoType } from '@/core/api/generated/model';
+import type { PartnerMenuDto, SetStockDtoType } from '@/core/api/generated/model';
 import { useCurrentRestaurant } from '@/features/outlet/selected-restaurant';
 import { formatPaise } from '@/lib/format';
 import { Badge, Button, Card, ErrorState, Icon, Input, Loading, radius, Row, Screen, ScreenTitle, spacing, Text, Toggle, toneColors, useTheme, VegMark, type IconName, type Tone } from '@/ui';
@@ -14,30 +15,55 @@ import { track } from '@/core/telemetry';
 export function MenuScreen() {
   const t = useTheme();
   const qc = useQueryClient();
-  const { current } = useCurrentRestaurant();
+  const outlet = useCurrentRestaurant();
+  const { current } = outlet;
   const rid = current?.id ?? '';
+  const owner = useSession((state) => state.session?.user.id);
   const menu = usePartnerMenu(rid, { query: { enabled: !!rid } });
-  const [newCategory, setNewCategory] = useState('');
-  const canEdit = current?.memberRole !== 'staff';
+  const [draft, setDraft] = useState({ rid, name: '' });
+  const newCategory = draft.rid === rid ? draft.name : '';
+  const changing = useRef(false);
+  const [saving, setSaving] = useState(false);
+  const canEdit = current?.status === 'active' && current.memberRole !== 'staff';
 
-  if (menu.isLoading) return <Loading />;
+  if (outlet.isLoading || menu.isLoading) return <Loading label="Loading dishes…" />;
+  if (!current) return <ErrorState error={outlet.error ?? new Error('Select an outlet to see the menu.')} onRetry={() => void outlet.refetch()} />;
   if (menu.error || !menu.data) return <ErrorState error={menu.error} onRetry={() => menu.refetch()} />;
 
-  const setStock = async (type: SetStockDtoType, id: string, inStock: boolean) => {
+  // Each write returns a whole menu snapshot: overlapping responses can otherwise roll back a newer toggle.
+  const update = async (submit: () => Promise<PartnerMenuDto>, onSuccess: () => void) => {
+    if (changing.current || current.status !== 'active') return;
+    changing.current = true;
+    setSaving(true);
+    const queryKey = getPartnerMenuQueryKey(rid);
     try {
-      const updated = await partnerSetStock(rid, { type, id, inStock });
-      qc.setQueryData(getPartnerMenuQueryKey(rid), updated);
-      track(inStock ? 'menu_stock_restored' : 'menu_marked_out_of_stock', { restaurant_id: rid, type, id });
+      const updated = await submit();
+      if (owner !== useSession.getState().session?.user.id) return;
+      await qc.cancelQueries({ queryKey });
+      if (owner !== useSession.getState().session?.user.id) return;
+      qc.setQueryData(queryKey, updated);
+      onSuccess();
     } catch (e) {
-      Alert.alert('Could not update', errorMessage(e));
+      if (owner === useSession.getState().session?.user.id) {
+        Alert.alert('Could not update the menu', errorMessage(e));
+        void qc.invalidateQueries({ queryKey });
+      }
+    } finally {
+      changing.current = false;
+      setSaving(false);
     }
   };
 
-  const addCategory = async () => {
-    if (!newCategory.trim()) return;
-    const updated = await partnerCreateCategory(rid, { name: newCategory.trim(), sortOrder: menu.data.categories.length });
-    qc.setQueryData(getPartnerMenuQueryKey(rid), updated);
-    setNewCategory('');
+  const setStock = (type: SetStockDtoType, id: string, inStock: boolean) =>
+    update(() => partnerSetStock(rid, { type, id, inStock }),
+      () => track(inStock ? 'menu_stock_restored' : 'menu_marked_out_of_stock', { type }));
+
+  const addCategory = () => {
+    const name = newCategory.trim();
+    if (!name || !canEdit) return;
+    const sortOrder = menu.data.categories.length;
+    return update(() => partnerCreateCategory(rid, { name, sortOrder }),
+      () => setDraft((previous) => previous.rid === rid ? { rid, name: '' } : previous));
   };
 
   const allItems = menu.data.categories.flatMap((c) => c.items);
@@ -46,6 +72,8 @@ export function MenuScreen() {
   return (
     <Screen padded={false} tone="surface">
       <SectionList
+        refreshing={menu.isRefetching}
+        onRefresh={() => void menu.refetch()}
         sections={menu.data.categories.map((c) => ({ title: c.name, category: c, data: c.items }))}
         keyExtractor={(i) => i.id}
         stickySectionHeadersEnabled={false}
@@ -55,8 +83,8 @@ export function MenuScreen() {
           <View style={{ gap: spacing.lg }}>
             <ScreenTitle
               title="Menu"
-              subtitle="Toggle stock instantly during service"
-              right={canEdit ? <Button title="Add item" icon="add" size="sm" onPress={() => router.push('/menu/item')} /> : undefined}
+              subtitle={menu.data.categories.length ? 'Update availability during service' : canEdit ? 'Add a category to get started.' : 'Your menu has no categories yet.'}
+              right={canEdit && menu.data.categories.length > 0 ? <Button title="Add item" disabled={saving} icon="add" size="sm" onPress={() => router.push('/menu/item')} /> : undefined}
             />
             <Row>
               <Stat label="Dishes" value={allItems.length} icon="restaurant" tone="brand" />
@@ -72,7 +100,7 @@ export function MenuScreen() {
           </Row>
         )}
         renderItem={({ item }) => (
-          <Card style={{ gap: spacing.sm, opacity: item.isActive ? 1 : 0.55 }} onPress={canEdit ? () => router.push({ pathname: '/menu/item', params: { id: item.id } }) : undefined}>
+          <Card style={{ gap: spacing.sm, opacity: item.isActive ? 1 : 0.55 }} onPress={canEdit && !saving ? () => router.push({ pathname: '/menu/item', params: { id: item.id } }) : undefined}>
             <Row gap={spacing.md}>
               <VegMark veg={item.isVeg} />
               <View style={{ flex: 1, gap: 2 }}>
@@ -84,7 +112,7 @@ export function MenuScreen() {
                 </Row>
               </View>
               <View style={{ alignItems: 'center', gap: 2 }}>
-                <Toggle value={item.inStock} onValueChange={(v) => setStock('item', item.id, v)} tone="success" accessibilityLabel={`${item.name} in stock`} />
+                <Toggle disabled={saving || current.status !== 'active'} value={item.inStock} onValueChange={(v) => setStock('item', item.id, v)} tone="success" accessibilityLabel={`${item.name} in stock`} />
                 <Text variant="caption" color={item.inStock ? t.successText : t.dangerText} style={{ fontSize: 10, fontWeight: '700' }}>{item.inStock ? 'IN STOCK' : 'SOLD OUT'}</Text>
               </View>
             </Row>
@@ -93,13 +121,13 @@ export function MenuScreen() {
                 {item.variants.map((v) => (
                   <Row key={v.id} justify="space-between">
                     <Text variant="label" muted style={{ flex: 1 }}>{v.name} · {formatPaise(v.pricePaise)}</Text>
-                    <Toggle value={v.inStock} onValueChange={(val) => setStock('variant', v.id, val)} tone="success" accessibilityLabel={`${v.name} in stock`} />
+                    <Toggle disabled={saving || current.status !== 'active'} value={v.inStock} onValueChange={(val) => setStock('variant', v.id, val)} tone="success" accessibilityLabel={`${v.name} in stock`} />
                   </Row>
                 ))}
                 {item.addonGroups.flatMap((g) => g.addons).map((a) => (
                   <Row key={a.id} justify="space-between">
                     <Text variant="label" muted style={{ flex: 1 }}>+ {a.name}</Text>
-                    <Toggle value={a.inStock} onValueChange={(val) => setStock('addon', a.id, val)} tone="success" accessibilityLabel={`${a.name} in stock`} />
+                    <Toggle disabled={saving || current.status !== 'active'} value={a.inStock} onValueChange={(val) => setStock('addon', a.id, val)} tone="success" accessibilityLabel={`${a.name} in stock`} />
                   </Row>
                 ))}
               </View>
@@ -111,8 +139,8 @@ export function MenuScreen() {
             <Card style={{ gap: spacing.md, marginTop: spacing.xl }}>
               <Text variant="heading">New category</Text>
               <Row style={{ alignItems: 'flex-start' }}>
-                <View style={{ flex: 1 }}><Input placeholder="e.g. Starters, Desserts" icon="folder-open-outline" accessibilityLabel="New category name" value={newCategory} onChangeText={setNewCategory} /></View>
-                <Button title="Add" kind="secondary" onPress={addCategory} style={{ minHeight: 52 }} />
+                <View style={{ flex: 1 }}><Input placeholder="e.g. Starters, Desserts" icon="folder-open-outline" accessibilityLabel="New category name" value={newCategory} maxLength={60} editable={!saving} onChangeText={(name) => setDraft({ rid, name })} /></View>
+                <Button title="Add" disabled={saving || !newCategory.trim()} kind="secondary" onPress={addCategory} style={{ minHeight: 52 }} />
               </Row>
             </Card>
           ) : undefined

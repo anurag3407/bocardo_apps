@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Alert, FlatList, View } from 'react-native';
+import { errorMessage } from '@/core/api/api-error';
 import { addressesRemove, getAddressesListQueryKey, useAddressesList } from '@/core/api/generated/addresses/addresses';
 import { currentLocation } from '@/core/location/current-location';
 import { useDeliveryLocation } from '@/features/location/delivery-location-store';
@@ -34,8 +35,13 @@ export function AddressesScreen() {
         text: 'Delete',
         style: 'destructive',
         onPress: async () => {
-          await addressesRemove(id);
-          await qc.invalidateQueries({ queryKey: getAddressesListQueryKey() });
+          try {
+            await addressesRemove(id);
+            await qc.invalidateQueries({ queryKey: getAddressesListQueryKey() });
+            if (useDeliveryLocation.getState().location?.addressId === id) useDeliveryLocation.setState({ location: null });
+          } catch (error) {
+            Alert.alert("Couldn't delete this address", errorMessage(error));
+          }
         },
       },
     ]);
@@ -77,8 +83,8 @@ export function AddressesScreen() {
             <Row gap={spacing.md} style={{ alignItems: 'flex-start' }}>
               <IconBadge name={a.label === 'home' ? 'home' : a.label === 'work' ? 'briefcase' : 'location'} size={40} />
               <View style={{ flex: 1, gap: spacing.xs }}>
-                <Row gap={spacing.sm}>
-                  <Text variant="heading">{labelOf(a)}</Text>
+                <Row gap={spacing.sm} style={{ flexWrap: 'wrap' }}>
+                  <Text variant="heading" style={{ flexShrink: 1 }}>{labelOf(a)}</Text>
                   {a.isDefault ? <Badge label="Default" tone="brand" /> : null}
                   {!a.serviceable ? <Badge label="Not serviceable" tone="danger" /> : null}
                 </Row>

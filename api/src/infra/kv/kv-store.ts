@@ -17,6 +17,8 @@ export interface KvStore {
     value: unknown,
     opts?: { ttlSeconds?: number; onlyIfAbsent?: boolean },
   ): Promise<boolean>;
+  /** Finish or release a lease only if the original claim is still current. */
+  finishLease(key: string, claim: object, result?: { value: object; ttlSeconds: number }): Promise<boolean>;
   del(...keys: string[]): Promise<void>;
   /** Atomic GETDEL: returns the value and removes the key in one operation. */
   getdel<T>(key: string): Promise<T | null>;

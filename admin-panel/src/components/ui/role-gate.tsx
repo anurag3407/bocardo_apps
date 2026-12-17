@@ -19,8 +19,7 @@ export function RoleGate({ permission, children }: { permission: Permission; chi
         </div>
         <h2 className="text-lg font-bold">Access restricted</h2>
         <p className="mt-1 text-sm text-muted">
-          Your role (<span className="font-semibold">{role ? ROLE_LABEL[role] : 'none'}</span>) does not include{' '}
-          <code className="rounded bg-surface-2 px-1 text-xs">{permission}</code>. Ask a super admin if you need it.
+          Your role (<span className="font-semibold">{role ? ROLE_LABEL[role] : 'none'}</span>) doesn’t include this page. Ask a super admin if you need access.
         </p>
         <Link href="/" className="mt-4 inline-block text-sm font-semibold text-brand-text hover:underline">
           Back to overview

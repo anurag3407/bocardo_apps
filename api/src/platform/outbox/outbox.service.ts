@@ -8,6 +8,8 @@ export type OutboxTopic =
   | 'dispatch.start'
   | 'refund.process'
   | 'payment.capture'
+  | 'account.identity.delete'
+  | 'account.kyc.delete'
   | 'job.schedule'
   | 'push.user'
   | 'push.restaurant'
@@ -110,7 +112,13 @@ export class OutboxService {
   async markProcessed(id: number) {
     await this.db
       .updateTable('outbox')
-      .set({ processed_at: new Date(), locked_until: null })
+      .set({
+        processed_at: new Date(),
+        locked_until: null,
+        // Completed cleanup events no longer need document paths or identity references.
+        payload: sql`case when topic in ('account.identity.delete','account.kyc.delete')
+          then '{}'::jsonb else payload end`,
+      })
       .where('id', '=', id)
       .execute();
   }

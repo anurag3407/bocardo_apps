@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { MenuItem } from '@/core/api/generated/model';
@@ -16,6 +16,7 @@ export interface ChosenOptions {
 /** Variant + add-on picker that enforces each group's min/max before "Add". */
 export function ItemOptionsSheet({ item, onClose, onAdd }: { item: MenuItem | null; onClose: () => void; onAdd: (o: ChosenOptions) => void }) {
   const t = useTheme();
+  const submitting = useRef(false);
   const defaultVariant = item?.variants.find((v) => v.isDefault && v.inStock) ?? item?.variants.find((v) => v.inStock);
   const [variantId, setVariantId] = useState<string | null>(defaultVariant?.id ?? null);
   const [addonIds, setAddonIds] = useState<string[]>([]);
@@ -29,7 +30,12 @@ export function ItemOptionsSheet({ item, onClose, onAdd }: { item: MenuItem | nu
       return n < g.minSelect || n > g.maxSelect;
     });
     const unitPricePaise = (variant?.pricePaise ?? item.pricePaise) + chosen.reduce((a, x) => a + x.pricePaise, 0);
-    return { variant, chosen, invalid, unitPricePaise };
+    const problem = item.variants.length && !variant?.inStock ? 'Choose an available option'
+      : chosen.some((a) => !a.inStock) || chosen.length !== addonIds.length ? 'Recheck your extras'
+      : chosen.length > 20 ? 'Choose at most 20 extras'
+      : invalid ? 'Choose ' + invalid.name
+      : null;
+    return { variant, chosen, problem, unitPricePaise };
   }, [item, variantId, addonIds]);
 
   if (!item || !state) return null;
@@ -56,7 +62,7 @@ export function ItemOptionsSheet({ item, onClose, onAdd }: { item: MenuItem | nu
               <VegMark veg={item.isVeg} />
               {item.isBestseller ? <Text variant="caption" color={t.warningText} style={{ fontWeight: '700' }}>Bestseller</Text> : null}
             </Row>
-            <Text variant="title" style={{ fontSize: 20 }}>{item.name}</Text>
+            <Text variant="title" numberOfLines={2} style={{ fontSize: 20 }}>{item.name}</Text>
             {item.description ? <Text variant="caption" muted numberOfLines={2}>{item.description}</Text> : null}
           </View>
           <IconButton name="close" label="Close" onPress={onClose} size={36} />
@@ -75,10 +81,10 @@ export function ItemOptionsSheet({ item, onClose, onAdd }: { item: MenuItem | nu
                 <Option
                   key={a.id}
                   kind={g.maxSelect === 1 ? 'radio' : 'check'}
-                  label={a.name}
+                  label={a.name + (a.isVeg ? '' : ' · Non-veg')}
                   price={a.pricePaise ? `+${formatPaise(a.pricePaise)}` : 'Free'}
                   selected={addonIds.includes(a.id)}
-                  disabled={!a.inStock}
+                  disabled={!a.inStock && !addonIds.includes(a.id)}
                   onPress={() => toggleAddon(g.id, a.id)}
                 />
               ))}
@@ -88,18 +94,20 @@ export function ItemOptionsSheet({ item, onClose, onAdd }: { item: MenuItem | nu
         <View style={[styles.footer, { backgroundColor: t.background }]}>
           <Button
             size="lg"
-            title={state.invalid ? `Choose ${state.invalid.name}` : 'Add item'}
-            trailing={state.invalid ? undefined : formatPaise(state.unitPricePaise)}
-            disabled={!!state.invalid}
-            onPress={() =>
+            title={state.problem ?? 'Add item'}
+            trailing={state.problem ? undefined : formatPaise(state.unitPricePaise)}
+            disabled={!!state.problem}
+            onPress={() => {
+              if (state.problem || submitting.current) return;
+              submitting.current = true;
               onAdd({
                 variantId: state.variant?.id ?? null,
                 variantName: state.variant?.name ?? null,
                 addonIds: state.chosen.map((a) => a.id),
                 addonNames: state.chosen.map((a) => a.name),
                 unitPricePaise: state.unitPricePaise,
-              })
-            }
+              });
+            }}
           />
         </View>
       </SafeAreaView>

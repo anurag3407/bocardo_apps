@@ -1,3 +1,4 @@
+import { AccountPrivacy } from '@/features/shell/AccountPrivacy';
 import { useState } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
@@ -333,6 +334,7 @@ export function OnboardingStatusView({
           onPress={() => void signOut()}
         />
       </View>
+      <AccountPrivacy />
     </Screen>
   );
 }

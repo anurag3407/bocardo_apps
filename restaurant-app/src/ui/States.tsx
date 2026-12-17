@@ -1,16 +1,39 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Animated, Pressable, StyleSheet, View, type DimensionValue, type StyleProp, type ViewStyle } from 'react-native';
+import { Animated, Pressable, StyleSheet, View, type DimensionValue, type StyleProp, type ViewStyle } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import { Button } from './Button';
+import { Logo } from './Logo';
 import { Icon, IconBadge, type IconName } from './Icon';
 import { Text } from './Text';
 import { radius, spacing, useTheme } from './theme';
 
+/** The disc stays true to the artwork. A soft ring expands behind it, using the native driver. */
 export function Loading({ label }: { label?: string }) {
   const t = useTheme();
+  const reduced = useReducedMotion();
+  const [pulse] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    if (reduced) return;
+    const animation = Animated.loop(
+      Animated.timing(pulse, { toValue: 1, duration: 1400, useNativeDriver: true, isInteraction: false }),
+    );
+    animation.start();
+    return () => animation.stop();
+  }, [pulse, reduced]);
   return (
-    <View style={styles.center}>
-      <ActivityIndicator color={t.brand} size="large" />
-      {label ? <Text muted>{label}</Text> : null}
+    <View style={styles.center} accessible accessibilityRole="progressbar" accessibilityLabel={label ?? 'Loading'} accessibilityState={{ busy: true }}>
+      <View style={styles.disc}>
+        {!reduced ? (
+          <Animated.View style={[StyleSheet.absoluteFill, {
+            borderRadius: 28,
+            backgroundColor: t.sky,
+            opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.5, 0] }),
+            transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.95, 1.65] }) }],
+          }]} />
+        ) : null}
+        <Logo size={50} />
+      </View>
+      {label ? <Text variant="label" muted center>{label}</Text> : null}
     </View>
   );
 }
@@ -114,20 +137,23 @@ export function ListItem({
 export function Skeleton({ width = '100%', height = 16, radius: r = radius.sm, style }: { width?: DimensionValue; height?: number; radius?: number; style?: ViewStyle }) {
   const t = useTheme();
   const [pulse] = useState(() => new Animated.Value(0.5));
+  const reduced = useReducedMotion();
   useEffect(() => {
+    if (reduced) return;
     const loop = Animated.loop(
       Animated.sequence([
-        Animated.timing(pulse, { toValue: 1, duration: 650, useNativeDriver: true }),
-        Animated.timing(pulse, { toValue: 0.5, duration: 650, useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 1, duration: 650, useNativeDriver: true, isInteraction: false }),
+        Animated.timing(pulse, { toValue: 0.5, duration: 650, useNativeDriver: true, isInteraction: false }),
       ]),
     );
     loop.start();
     return () => loop.stop();
-  }, [pulse]);
+  }, [pulse, reduced]);
   return <Animated.View style={[{ width, height, borderRadius: r, backgroundColor: t.surface, opacity: pulse }, style]} />;
 }
 
 const styles = StyleSheet.create({
+  disc: { width: 54, height: 54, alignItems: 'center', justifyContent: 'center' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.lg, padding: spacing.xl },
   halo: { padding: spacing.md, borderRadius: 999 },
   sectionHeader: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.md },

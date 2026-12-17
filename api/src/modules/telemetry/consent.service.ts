@@ -23,7 +23,7 @@ export class ConsentService {
       .executeTakeFirst();
     return {
       ...base,
-      analytics: row?.analytics_consent ?? null,
+      analytics: row?.consent_policy_version === this.env.CONSENT_POLICY_VERSION ? row.analytics_consent : null,
       answeredVersion: row?.consent_policy_version ?? null,
       updatedAt: row?.consent_updated_at ? new Date(row.consent_updated_at).toISOString() : null,
     };
@@ -52,15 +52,16 @@ export class ConsentService {
         await tx
           .updateTable('profiles')
           .set({
-            analytics_consent: input.analytics,
+            analytics_consent: input.analytics && input.policyVersion === this.env.CONSENT_POLICY_VERSION,
             consent_policy_version: input.policyVersion,
             consent_updated_at: new Date(),
           })
           .where('id', '=', userId)
+          .where('deleted_at', 'is', null)
           .execute();
       }
     });
-    if (userId) this.analytics.rememberConsent(userId, input.analytics);
+    if (userId) this.analytics.rememberConsent(userId, input.analytics && input.policyVersion === this.env.CONSENT_POLICY_VERSION);
     return this.state(userId);
   }
 }

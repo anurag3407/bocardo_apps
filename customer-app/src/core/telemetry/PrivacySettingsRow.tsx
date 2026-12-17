@@ -9,7 +9,7 @@ export function PrivacySettingsRow() {
     <SettingsRow
       icon="shield-checkmark-outline"
       title="Usage analytics"
-      subtitle="Share anonymous usage data to help improve Bocardo"
+      subtitle="Link app activity and crash reports to your account ID"
       right={<Toggle value={analytics} onValueChange={decide} accessibilityLabel="Usage analytics" />}
     />
   );

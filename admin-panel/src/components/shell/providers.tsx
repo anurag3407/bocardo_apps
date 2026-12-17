@@ -3,10 +3,14 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { ConsentBanner } from '@/components/consent/consent-banner';
-import { ToastProvider } from '@/components/ui/toast';
 import { ApiError } from '@/core/api/api-error';
 
 export function Providers({ children }: { children: ReactNode }) {
+  return <>{children}<ConsentBanner /></>;
+}
+
+// Keep the access check and the operator's data in separate, identity-scoped caches.
+export function QueryProvider({ children }: { children: ReactNode }) {
   const [client] = useState(
     () =>
       new QueryClient({
@@ -18,12 +22,5 @@ export function Providers({ children }: { children: ReactNode }) {
         },
       }),
   );
-  return (
-    <QueryClientProvider client={client}>
-      <ToastProvider>
-        {children}
-        <ConsentBanner />
-      </ToastProvider>
-    </QueryClientProvider>
-  );
+  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }

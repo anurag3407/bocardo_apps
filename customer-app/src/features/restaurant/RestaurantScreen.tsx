@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { Stack, useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, SectionList, StyleSheet, View } from 'react-native';
 import { useCatalogDetail } from '@/core/api/generated/catalog/catalog';
 import { useCouponsList } from '@/core/api/generated/promotions/promotions';
@@ -10,8 +10,9 @@ import { quantityOf, useCart } from '@/features/cart/cart-store';
 import { usePreferences } from '@/core/preferences/preferences-store';
 import { useDeliveryLocation } from '@/features/location/delivery-location-store';
 import { formatDistance, formatPaise } from '@/lib/format';
-import { Badge, Card, Chip, ErrorState, Gradient, Icon, Loading, radius, RatingBadge, Row, spacing, Text, useTheme, VegMark, type IconName } from '@/ui';
+import { Badge, Card, Chip, EmptyState, ErrorState, FoodPhoto, Gradient, Icon, Loading, radius, RatingBadge, Row, spacing, Text, useTheme, VegMark, type IconName } from '@/ui';
 import { ItemOptionsSheet, type ChosenOptions } from './ItemOptionsSheet';
+import { canOrderItem, isVegSelection, vegetarianMenuItem } from './menu-policy';
 import { MenuItemRow } from './MenuItemRow';
 import { track } from '@/core/telemetry';
 
@@ -24,7 +25,7 @@ const CLOSED_COPY: Record<string, string> = {
 
 export function RestaurantScreen() {
   const t = useTheme();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, dish } = useLocalSearchParams<{ id: string; dish?: string }>();
   const location = useDeliveryLocation((s) => s.location);
   const detail = useCatalogDetail(id, location ? { lat: location.lat, lng: location.lng } : {});
   const cart = useCart();
@@ -34,7 +35,7 @@ export function RestaurantScreen() {
   // Veg Mode hides non-veg dishes everywhere (Zomato-style); the chip is the one-off, per-menu filter
   const vegOnly = vegMode || vegChip;
   const [bestsellers, setBestsellers] = useState(false);
-  const [customising, setCustomising] = useState<MenuItem | null>(null);
+  const [customisingId, setCustomisingId] = useState<string | null>(null);
   const coupons = useCouponsList({ restaurantId: id }, { query: { enabled: !!id, staleTime: 10 * 60_000 } });
 
   const viewedId = useRef<string | null>(null);
@@ -50,14 +51,46 @@ export function RestaurantScreen() {
     });
   }, [detail.data]);
 
-  if (detail.isLoading) return <Loading />;
+  const sections = useMemo(() => {
+    const result = (detail.data?.menu ?? []).filter((c) => c.isActive).map((c) => ({
+      key: c.id,
+      title: c.name,
+      data: c.items
+        .filter((i) => i.isActive && (!vegOnly || i.isVeg) && (!bestsellers || i.isBestseller))
+        .map((item) => vegOnly ? vegetarianMenuItem(item) : item),
+    })).filter((s) => s.data.length);
+    if (!dish) return result;
+    const selected = result.flatMap((s) => s.data).find((i) => i.id === dish);
+    if (!selected) return result;
+    return [
+      { key: 'selected', title: 'Your pick', data: [selected] },
+      ...result.map((s) => ({ ...s, data: s.data.filter((i) => i.id !== dish) })).filter((s) => s.data.length),
+    ];
+  }, [detail.data?.menu, vegOnly, bestsellers, dish]);
+  const customising = customisingId ? sections.flatMap((s) => s.data).find((item) => item.id === customisingId) ?? null : null;
+  const counts = useMemo(() => {
+    const count = new Map<string, number>();
+    if (cart.restaurantId === id) {
+      for (const line of cart.lines) count.set(line.menuItemId, (count.get(line.menuItemId) ?? 0) + line.quantity);
+    }
+    return count;
+  }, [cart.lines, cart.restaurantId, id]);
+
+  if (detail.isLoading) return <Loading label="Opening the menu…" />;
   if (detail.error || !detail.data) return <ErrorState error={detail.error} onRetry={() => detail.refetch()} />;
   const r = detail.data;
   const orderable = r.isOpen && r.deliversToLocation !== false;
 
   const addLine = (item: MenuItem, options: ChosenOptions) => {
     const restaurant = { id: r.id, name: r.name };
-    const line = { menuItemId: item.id, name: item.name, isVeg: item.isVeg, ...options };
+    if (!orderable || !canOrderItem(item)) return;
+    const current = useCart.getState();
+    if (current.restaurantId === r.id && quantityOf(current.lines, item.id) >= item.maxPerOrder) return;
+    const line = { menuItemId: item.id, name: item.name, maxPerOrder: item.maxPerOrder, isVeg: isVegSelection(item, options.addonIds), ...options };
+    if (current.restaurantId === r.id && !current.canAdd(line)) {
+      Alert.alert('Cart limit reached', 'You can have up to 50 separate selections and 50 of each selection.');
+      return;
+    }
     if (cart.add(restaurant, line)) return;
     Alert.alert('Replace cart?', `Your cart has items from ${cart.restaurantName}. Start a new cart from ${r.name}?`, [
       { text: 'Cancel', style: 'cancel' },
@@ -66,41 +99,38 @@ export function RestaurantScreen() {
   };
 
   const onAdd = (item: MenuItem) => {
-    if (item.variants.length || item.addonGroups.length) return setCustomising(item);
+    if (!orderable || !canOrderItem(item)) return;
+    if (item.variants.length || item.addonGroups.length) return setCustomisingId(item.id);
     addLine(item, { variantId: null, variantName: null, addonIds: [], addonNames: [], unitPricePaise: item.pricePaise });
   };
 
   const onRemove = (item: MenuItem) => {
     // remove from the most recently added line of this item
-    const line = [...cart.lines].reverse().find((l) => l.menuItemId === item.id);
+    const line = [...useCart.getState().lines].reverse().find((l) => l.menuItemId === item.id);
     if (line) cart.setQuantity(line.key, line.quantity - 1);
   };
 
-  const sections = r.menu
-    .map((c) => ({ title: c.name, data: c.items.filter((i) => (!vegOnly || i.isVeg) && (!bestsellers || i.isBestseller)) }))
-    .filter((s) => s.data.length);
-
-  const notice = !r.isOpen && r.closedReason ? CLOSED_COPY[r.closedReason] : r.deliversToLocation === false ? "This restaurant doesn't deliver to your selected location." : null;
+  const notice = !r.isOpen ? (r.closedReason && CLOSED_COPY[r.closedReason]) || 'Not taking orders right now.' : r.deliversToLocation === false ? "This restaurant doesn't deliver to your selected location." : null;
 
   return (
-    <View style={{ flex: 1, backgroundColor: t.background }}>
+    <View style={{ flex: 1, width: '100%', maxWidth: 760, alignSelf: 'center', backgroundColor: t.background }}>
       <Stack.Screen options={{ title: '' }} />
       <SectionList
         sections={sections}
         keyExtractor={(i) => i.id}
         stickySectionHeadersEnabled={false}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingBottom: 140 }}
+        contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingBottom: spacing.xxl }}
+        initialNumToRender={6}
+        windowSize={7}
+        onRefresh={() => detail.refetch()}
+        refreshing={detail.isRefetching}
         ListHeaderComponent={
           <View style={{ gap: spacing.lg, paddingTop: spacing.xs }}>
             <View style={styles.cover}>
-              {r.coverImageUrl ? (
-                <Image source={r.coverImageUrl} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} />
-              ) : (
-                <Gradient name="hero" style={StyleSheet.absoluteFill} />
-              )}
+              <FoodPhoto uri={r.coverImageUrl} name={r.cuisines[0]} style={[StyleSheet.absoluteFill, { backgroundColor: t.sky, paddingBottom: spacing.xl }]} size={100} />
               <Gradient name="scrim" vertical style={styles.coverScrim} />
-              {r.logoUrl ? <Image source={r.logoUrl} style={[styles.logo, { borderColor: t.surfaceRaised }]} contentFit="cover" /> : null}
+              {r.logoUrl ? <Image source={r.logoUrl} style={[styles.logo, { borderColor: t.surfaceRaised }]} contentFit="contain" /> : null}
             </View>
             <Card style={{ gap: spacing.md, marginTop: -spacing.xxxl }}>
               <View style={{ gap: spacing.xs }}>
@@ -150,13 +180,10 @@ export function RestaurantScreen() {
               </View>
             ) : null}
 
-            <View style={{ alignItems: 'center', gap: spacing.md }}>
-              <Row gap={spacing.sm}>
-                <Icon name="restaurant-outline" size={14} color={t.textSubtle} />
-                <Text variant="overline" subtle>Menu</Text>
-                <Icon name="restaurant-outline" size={14} color={t.textSubtle} />
-              </Row>
-            </View>
+            <Row>
+              <View style={{ width: 6, height: 25, borderRadius: 4, backgroundColor: t.sky }} />
+              <Text variant="title">Menu</Text>
+            </Row>
             {vegMode && !r.isVegOnly ? (
               <View style={[styles.vegBanner, { backgroundColor: t.successSoft }]}>
                 <VegMark veg />
@@ -179,17 +206,17 @@ export function RestaurantScreen() {
           </View>
         )}
         renderItem={({ item }) => (
-          <MenuItemRow item={item} quantity={cart.restaurantId === r.id ? quantityOf(cart.lines, item.id) : 0} disabled={!orderable} onAdd={() => onAdd(item)} onRemove={() => onRemove(item)} />
+          <MenuItemRow item={item} quantity={counts.get(item.id) ?? 0} disabled={!orderable} onAdd={() => onAdd(item)} onRemove={() => onRemove(item)} />
         )}
-        ListEmptyComponent={<Text muted center style={{ padding: spacing.xxl }}>{vegMode && !bestsellers ? 'No veg dishes on this menu right now.' : 'No dishes match these filters.'}</Text>}
+        ListEmptyComponent={<EmptyState title={vegOnly && !bestsellers ? 'No veg dishes available' : 'No dishes here right now'} action={bestsellers || vegChip ? { label: 'Clear filters', onPress: () => { setBestsellers(false); setVegChip(false); } } : undefined} />}
       />
       <ItemOptionsSheet
         key={customising?.id}
-        item={customising && vegOnly ? withVegAddons(customising) : customising}
-        onClose={() => setCustomising(null)}
+        item={orderable ? customising : null}
+        onClose={() => setCustomisingId(null)}
         onAdd={(options) => {
           addLine(customising!, options);
-          setCustomising(null);
+          setCustomisingId(null);
         }}
       />
       <CartBar />
@@ -197,25 +224,11 @@ export function RestaurantScreen() {
   );
 }
 
-/**
- * Veg dish, veg extras: drops non-veg add-ons, but only from groups that can still be completed
- * (a required group keeps its full list rather than become impossible to satisfy).
- */
-function withVegAddons(item: MenuItem): MenuItem {
-  const addonGroups = item.addonGroups
-    .map((g) => {
-      const veg = g.addons.filter((a) => a.isVeg);
-      return veg.length >= g.minSelect ? { ...g, addons: veg, maxSelect: Math.min(g.maxSelect, veg.length) } : g;
-    })
-    .filter((g) => g.addons.length);
-  return { ...item, addonGroups };
-}
-
 function Fact({ icon, color, text }: { icon: IconName; color: string; text: string }) {
   return (
     <Row gap={spacing.sm}>
       <Icon name={icon} size={16} color={color} />
-      <Text variant="label" style={{ flex: 1 }} numberOfLines={1}>{text}</Text>
+      <Text variant="label" style={{ flex: 1 }} numberOfLines={2}>{text}</Text>
     </Row>
   );
 }
@@ -228,5 +241,5 @@ const styles = StyleSheet.create({
   dashed: { borderTopWidth: 1, borderStyle: 'dashed' },
   vegBanner: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.md },
   notice: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.lg, borderRadius: 14 },
-  sectionHeader: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm, paddingTop: spacing.xl, marginTop: spacing.sm, borderTopWidth: 8, marginHorizontal: -spacing.lg, paddingHorizontal: spacing.lg },
+  sectionHeader: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm, paddingTop: spacing.xl, marginTop: spacing.sm, borderTopWidth: 2, marginHorizontal: -spacing.lg, paddingHorizontal: spacing.lg },
 });

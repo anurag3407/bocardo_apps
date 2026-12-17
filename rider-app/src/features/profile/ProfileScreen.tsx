@@ -2,17 +2,18 @@ import { router } from 'expo-router';
 import Constants from 'expo-constants';
 import { useState } from 'react';
 import { Alert, Linking, StyleSheet, View } from 'react-native';
-import { errorMessage } from '@/core/api/api-error';
 import { useRidersMe } from '@/core/api/generated/rider/rider';
-import { usersDeleteAccount } from '@/core/api/generated/users/users';
 import { useAppConfig } from '@/core/app-config/use-app-config';
 import { usePreferences } from '@/core/preferences/preferences-store';
 import { signOut } from '@/core/auth/auth-actions';
 import { env } from '@/core/config/env';
-import { stopTracking } from '@/core/location/background-tracking';
 import { formatPaise } from '@/lib/format';
 import { APPEARANCE_LABEL, AppearanceSheet, Badge, Icon, Logo, radius, Row, Screen, SettingsGroup, SettingsRow, spacing, Text, useColorMode, useTheme, type IconName } from '@/ui';
-import { PrivacySettingsRow } from '@/core/telemetry';
+import { AccountPrivacy } from '@/features/shell/AccountPrivacy';
+
+function openLink(url: string) {
+  void Linking.openURL(url).catch(() => Alert.alert('Cannot open this link', 'Check your internet connection or try a different browser.'));
+}
 
 export function ProfileScreen() {
   const t = useTheme();
@@ -24,34 +25,8 @@ export function ProfileScreen() {
   const dark = useColorMode() === 'dark';
 
   const logout = () => {
-    if (r?.isOnline) return Alert.alert('Go offline first', 'Switch off duty before signing out.');
-    void stopTracking().finally(() => signOut());
-  };
-
-  const deleteAccount = () => {
-    if (r?.isOnline) {
-      return Alert.alert('Go offline first', 'Switch off duty before requesting account deletion.');
-    }
-    Alert.alert(
-      'Delete account?',
-      'Your personal profile and delivery partner account will be deleted. Past trip and payout logs are retained for statutory compliance.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await usersDeleteAccount();
-              await stopTracking();
-              await signOut();
-            } catch (e) {
-              Alert.alert('Could not delete', errorMessage(e));
-            }
-          },
-        },
-      ],
-    );
+    if (r?.isOnline || r?.currentOrderId) return Alert.alert('Go offline first', 'Switch off duty before signing out.');
+    void signOut();
   };
 
   const initial = r?.fullName?.trim()[0]?.toUpperCase() ?? 'R';
@@ -91,22 +66,18 @@ export function ProfileScreen() {
         <SettingsRow icon="color-palette-outline" title="Appearance" value={APPEARANCE_LABEL[appearance]} onPress={() => setAppearanceOpen(true)} />
       </SettingsGroup>
 
-      <SettingsGroup title="Privacy & data">
-        <PrivacySettingsRow />
-      </SettingsGroup>
+      <AccountPrivacy blocked={r?.isOnline || r?.currentOrderId ? 'Finish your delivery and go offline before deleting your account.' : undefined} />
 
       <SettingsGroup title="Help & legal">
         <SettingsRow icon="chatbubble-ellipses-outline" title="Rider support" subtitle="Payouts, documents, trip issues" onPress={() => router.push('/support/new')} />
-        <SettingsRow icon="shield-checkmark-outline" title="Privacy policy" onPress={() => void Linking.openURL(`${env.webUrl}/privacy`)} />
-        <SettingsRow icon="document-text-outline" title="Terms of service" onPress={() => void Linking.openURL(`${env.webUrl}/terms`)} />
+        <SettingsRow icon="document-text-outline" title="Terms of service" onPress={() => openLink(`${env.webUrl}/terms`)} />
       </SettingsGroup>
 
       <SettingsGroup title="Account">
-        {config.updateAvailable && config.apkUrl ? (
-          <SettingsRow icon="cloud-download-outline" title={`Update to v${config.latestVersion}`} subtitle={config.releaseNotes ?? 'Tap to download the latest version'} onPress={() => void Linking.openURL(config.apkUrl!)} />
+        {config.updateAvailable && config.updateUrl ? (
+          <SettingsRow icon="cloud-download-outline" title={`Update to v${config.latestVersion}`} subtitle={config.releaseNotes ?? 'Tap to download the latest version'} onPress={() => openLink(config.updateUrl!)} />
         ) : null}
         <SettingsRow icon="log-out-outline" title="Sign out" chevron={false} onPress={logout} />
-        <SettingsRow icon="trash-outline" title="Delete account" destructive chevron={false} onPress={deleteAccount} />
       </SettingsGroup>
 
       <View style={{ alignItems: 'center', gap: spacing.xs, marginTop: spacing.sm, marginBottom: spacing.xl, opacity: 0.8 }}>
